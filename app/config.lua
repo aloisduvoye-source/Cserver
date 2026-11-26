@@ -1,5 +1,8 @@
--- Configuration de l'application, lue au démarrage du serveur : redémarrer après une
--- modification. Une clé absente prend sa valeur par défaut (celles indiquées ici).
+-- Configuration commune de l'application. Une clé absente prend sa valeur par défaut
+-- (celles indiquées ici). Réglages propres à une machine : config.local.lua (ignoré par git).
+-- Prise en compte : les clés « Serveur » et schema_path au redémarrage du serveur, les
+-- autres dès la requête suivante (une erreur dans ces dernières fait répondre 500 aux routes
+-- /api/ tant qu'elle n'est pas corrigée).
 return {
     -- Serveur (lu par framework/src/server.c)
     port = 8080,                    -- penser au Caddyfile s'il est utilisé
