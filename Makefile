@@ -10,7 +10,7 @@ APP    ?= app
 # make free   : arrête le serveur qui occupe le port de $(APP)/config.lua
 # make clean  : supprime le binaire
 
-server: src/server.c
+server: framework/src/server.c
 	$(CC) $(CFLAGS) -o $@ $< $(LDLIBS)
 
 run: server

@@ -29,7 +29,7 @@ end
 
 -- Raccourcis pour les réponses : return util.text(404, "inconnu")
 -- extra (facultatif) : en-têtes supplémentaires, ex. { ["Set-Cookie"] = "..." }
--- Renvoient un objet réponse (lib/http.lua) que le routeur sait envoyer.
+-- Renvoient un objet réponse (framework/lib/http.lua) que le routeur sait envoyer.
 local function response(status, content_type, body, extra)
     local headers = { ["Content-Type"] = content_type }
     for k, v in pairs(extra or {}) do headers[k] = v end

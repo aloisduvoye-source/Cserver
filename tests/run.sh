@@ -22,7 +22,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Copie de l'application, sans la base (le framework lib/ est lu à côté du binaire)
+# Copie de l'application, sans la base (framework/ est lu à côté du binaire)
 APP=${APP:-app}
 cp -r "$ROOT/$APP" "$TMP/app"
 rm -f "$TMP"/app/db/*.db*

@@ -33,7 +33,7 @@ static struct {
 	char webmedia[256];   // dossier des fichiers statiques, relatif au dossier de l'application
 } cfg = { 8080, "127.0.0.1", 100, 65536, 5, 10, "www" };
 
-// package.path des états Lua : d'abord le framework (lib/ à côté du binaire),
+// package.path des états Lua : d'abord le framework (framework/lib/ à côté du binaire),
 // puis l'application (dossier courant), puis les chemins par défaut de Lua
 static char lua_path[PATH_MAX * 2];
 
@@ -521,13 +521,13 @@ int main(int argc, char **argv){
 	// write() renvoie alors une erreur (EPIPE), gérée par write_all
 	signal(SIGPIPE, SIG_IGN);
 
-	// Le framework Lua (lib/) est à côté du binaire, quel que soit le dossier de lancement
+	// Le framework Lua (framework/lib/) est à côté du binaire, quel que soit le dossier de lancement
 	char exe[PATH_MAX];
 	if (realpath("/proc/self/exe", exe) == NULL){
 		perror("realpath /proc/self/exe");
 		exit(1);
 	}
-	snprintf(lua_path, sizeof(lua_path), "%s/?.lua;./?.lua", dirname(exe));
+	snprintf(lua_path, sizeof(lua_path), "%s/framework/?.lua;./?.lua", dirname(exe));
 
 	// On se place dans le dossier de l'application : www/, db/ et app.lua y sont relatifs
 	// ./server [--get KEY] [dossier]

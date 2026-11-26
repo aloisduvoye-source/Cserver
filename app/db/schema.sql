@@ -1,4 +1,4 @@
--- Schéma de la base, exécuté une fois au démarrage du serveur (db.init() dans lib/db.lua).
+-- Schéma de la base, exécuté une fois au démarrage du serveur (db.init() dans framework/lib/db.lua).
 -- Chaque instruction doit pouvoir être rejouée sans effet : IF NOT EXISTS.
 
 CREATE TABLE IF NOT EXISTS messages (

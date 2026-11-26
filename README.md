@@ -5,8 +5,9 @@ Un petit serveur HTTP écrit en C qui sert les fichiers de `www/` et délègue l
 ## Organisation
 
 ```
-src/server.c     moteur C : sockets, fork, timeouts, fichiers statiques, appel de Lua
-lib/             framework Lua réutilisable : routeur, db, auth, json, check, http, util
+framework/       réutilisable d'un projet à l'autre
+  src/server.c   moteur C : sockets, fork, timeouts, fichiers statiques, appel de Lua
+  lib/           framework Lua : routeur, db, auth, config, json, check, http, util
 app/             l'application (un autre projet = un autre dossier comme celui-ci)
   app.lua        init() au démarrage, handle(req) pour chaque requête /api/
   routes/        une fonction par route
@@ -16,7 +17,7 @@ app/             l'application (un autre projet = un autre dossier comme celui-c
 tests/run.sh     tests de bout en bout sur une copie de app/
 ```
 
-Le serveur se lance avec `./server [dossier_app]` (`app` par défaut) : il trouve `lib/` à côté de son binaire, puis se place dans le dossier de l'application.
+Le serveur se lance avec `./server [dossier_app]` (`app` par défaut) : il trouve `framework/lib/` à côté de son binaire, puis se place dans le dossier de l'application.
 
 ## Dépendances
 
