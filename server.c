@@ -16,6 +16,7 @@
 #include<lualib.h>
 
 #define MAX_REQUEST 65536   // en-têtes + corps, au-delà on refuse
+#define WEBMEDIA "www"      // dossier des fichiers statiques, relatif au dossier de lancement
 
 char *content_type(char* filename){
 	char *dot =strrchr(filename, '.');
@@ -318,7 +319,7 @@ void handle_client(int client, const char *ip){
 	snprintf(
 		filename,
 		sizeof(filename),
-		"www%s",
+		WEBMEDIA "%s",
 		strcmp(path, "/") == 0 ? "/index.html" : path
 	);
 
