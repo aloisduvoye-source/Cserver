@@ -29,7 +29,6 @@ void send_404(int client){
 	write(client, response, strlen(response));
 }
 
-// Traite une requête complète sur le socket client (exécuté dans le processus enfant)
 void handle_client(int client){
 	char request[4096];
 	ssize_t n = read(client, request, sizeof(request)-1);
@@ -81,7 +80,6 @@ void handle_client(int client){
 }
 
 int main(){
-	// Les enfants terminés sont nettoyés automatiquement (pas de zombies)
 	signal(SIGCHLD, SIG_IGN);
 
 	int server = socket(AF_INET, SOCK_STREAM, 0);
@@ -119,9 +117,10 @@ int main(){
 		}
 
 		printf("client fd %d\n", client);
-		fflush(stdout); // sinon le buffer de printf serait dupliqué dans l'enfant
+		fflush(stdout);
 
 		pid_t pid = fork();
+
 		if (pid < 0){
 			perror("fork");
 			close(client);
@@ -129,14 +128,12 @@ int main(){
 		}
 
 		if (pid == 0){
-			// Enfant : traite le client puis quitte
 			close(server);
 			handle_client(client);
 			close(client);
 			exit(0);
 		}
 
-		// Parent : l'enfant a sa propre copie du socket, on retourne à accept
 		close(client);
 	}
 
