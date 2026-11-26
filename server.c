@@ -215,6 +215,34 @@ void handle_lua(int client, const char *ip, const char *method, const char *path
 	lua_close(L);
 }
 
+// Appelle init() dans app.lua une fois au démarrage (schéma de la base...).
+// Renvoie -1 en cas d'erreur : le serveur ne doit pas démarrer.
+int init_lua(void){
+	lua_State *L = luaL_newstate();
+	luaL_openlibs(L);
+
+	if (luaL_dofile(L, "app.lua") != LUA_OK){
+		fprintf(stderr, "app.lua: %s\n", lua_tostring(L, -1));
+		lua_close(L);
+		return -1;
+	}
+
+	lua_getglobal(L, "init");
+	if (!lua_isfunction(L, -1)){
+		lua_close(L);   // init() est facultative
+		return 0;
+	}
+
+	if (lua_pcall(L, 0, 0, 0) != LUA_OK){
+		fprintf(stderr, "init(): %s\n", lua_tostring(L, -1));
+		lua_close(L);
+		return -1;
+	}
+
+	lua_close(L);
+	return 0;
+}
+
 void handle_client(int client, const char *ip){
 	// Lit jusqu'à la fin des en-têtes (ligne vide), qui peut arriver en plusieurs morceaux
 	static char request[MAX_REQUEST + 1];
@@ -322,6 +350,11 @@ void handle_client(int client, const char *ip){
 
 int main(){
 	signal(SIGCHLD, SIG_IGN);
+
+	if (init_lua() < 0){
+		fprintf(stderr, "échec de l'initialisation, arrêt\n");
+		exit(1);
+	}
 
 	int server = socket(AF_INET, SOCK_STREAM, 0);
 	if (server <0 ){

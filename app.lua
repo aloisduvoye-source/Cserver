@@ -1,7 +1,14 @@
--- Point d'entrée appelé par le serveur C : handle(req) -> status, en-têtes, corps
--- req = { method, path, query, ip, body, headers }
+-- Points d'entrée appelés par le serveur C :
+--   init()      : une fois au démarrage, avant d'accepter des connexions
+--   handle(req) : à chaque requête /api/, renvoie status, en-têtes, corps
+--                 req = { method, path, query, ip, body, headers }
 local util = require("lib.util")
+local db = require("lib.db")
 local messages = require("routes.messages")
+
+function init()
+    db.init()
+end
 
 -- Table des routes : chemin -> { MÉTHODE = fonction(req) }
 local routes = {

@@ -17,13 +17,19 @@ end
 
 function db.open()
     local conn = assert(sqlite3.open(DB_PATH))
-    -- En premier : attend jusqu'à 2 s si un autre processus utilise la base
+    -- Attend jusqu'à 2 s si un autre processus utilise la base
     conn:busy_timeout(2000)
+    return conn
+end
+
+-- Applique schema.sql. Appelée une seule fois, au démarrage du serveur (init() dans app.lua)
+function db.init()
+    local conn = db.open()
     if conn:exec(read_file(SCHEMA_PATH)) ~= sqlite3.OK then
         local err = conn:errmsg(); conn:close()
         error("schema.sql: " .. err)
     end
-    return conn
+    conn:close()
 end
 
 return db
