@@ -89,6 +89,11 @@ mime "type JS"                          "text/javascript"  "$URL/js/api.js"
 mime "type JPEG (.jpeg)"                "image/jpeg"       "$URL/img/btw.jpeg"
 mime "type SVG"                         "image/svg+xml"    "$URL/favicon.svg"
 
+head -c 2000000 /dev/urandom > "$TMP/app/www/gros.bin"
+curl -s --max-time 20 --limit-rate 1M -o "$TMP/recu.bin" "$URL/gros.bin"
+if cmp -s "$TMP/app/www/gros.bin" "$TMP/recu.bin"; then ok "gros fichier reçu en entier (client lent)"
+else fail "gros fichier : $(stat -c %s "$TMP/recu.bin" 2>/dev/null || echo 0) octets reçus sur 2000000"; fi
+
 echo "== liens des pages (href et src locaux)"
 for page in "$TMP"/app/www/*.html; do
     for link in $(grep -o '\(href\|src\)="/[^"]*"' "$page" | cut -d'"' -f2 | sort -u); do

@@ -9,6 +9,7 @@
 #include<sys/stat.h>
 #include<fcntl.h>
 #include<signal.h>
+#include<errno.h>
 #include<sys/time.h>
 #include<strings.h>
 #include<ctype.h>
@@ -58,13 +59,29 @@ char *content_type(char* filename){
 	return "text/plain";
 }
 
+// write() peut n'envoyer qu'une partie des données (client lent, timeout, signal) :
+// on boucle jusqu'à tout envoyer. Renvoie -1 si la connexion est perdue.
+int write_all(int fd, const void *data, size_t len){
+	const char *p = data;
+	while (len > 0){
+		ssize_t n = write(fd, p, len);
+		if (n < 0){
+			if (errno == EINTR) continue;   // interrompu par un signal : on réessaie
+			return -1;
+		}
+		p += n;
+		len -= n;
+	}
+	return 0;
+}
+
 void send_404(int client){
 	char* response =
 	"HTTP/1.0 404 not found\r\n"
 	"Content-Type: text/html\r\n"
 	"\r\n"
 	"<h1>404 btw.</h1>\n";
-	write(client, response, strlen(response));
+	write_all(client, response, strlen(response));
 }
 
 void send_error(int client, int status, const char *text){
@@ -76,7 +93,7 @@ void send_error(int client, int status, const char *text){
 		"%d %s\n",
 		status, text, status, text
 	);
-	write(client, response, len);
+	write_all(client, response, len);
 }
 
 const char *status_text(int status){
@@ -237,8 +254,9 @@ void handle_lua(int client, const char *ip, const char *method, const char *path
 		return;
 	}
 
-	write(client, header, hlen);
-	write(client, resp, len);
+	if (write_all(client, header, hlen) == 0){
+		write_all(client, resp, len);
+	}
 
 	lua_close(L);
 }
@@ -365,18 +383,22 @@ void handle_client(int client, const char *ip){
 		"\r\n",
 		content_type(filename),(long)info.st_size
 	);
-	write(client, header, lenght);
 	char buffer[4096];
 	ssize_t count;
 
-	while ((count = read(file, buffer, sizeof(buffer))) >0){
-		write(client, buffer, count);
+	if (write_all(client, header, lenght) == 0){
+		while ((count = read(file, buffer, sizeof(buffer))) >0){
+			if (write_all(client, buffer, count) < 0) break;   // client parti : inutile de continuer
+		}
 	}
 	close(file);
 }
 
 int main(int argc, char **argv){
 	signal(SIGCHLD, SIG_IGN);
+	// Écrire vers un client qui a fermé la connexion ne doit pas tuer le processus :
+	// write() renvoie alors une erreur (EPIPE), gérée par write_all
+	signal(SIGPIPE, SIG_IGN);
 
 	// Le framework Lua (lib/) est à côté du binaire, quel que soit le dossier de lancement
 	char exe[PATH_MAX];
