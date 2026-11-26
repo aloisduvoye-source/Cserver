@@ -1,4 +1,3 @@
--- Fonctions utilitaires partagées par les routes
 local util = {}
 
 -- Décode une valeur de formulaire : "+" -> espace, "%XX" -> caractère
@@ -18,7 +17,6 @@ function util.parse_form(s)
     return form
 end
 
--- Échappe une chaîne pour l'insérer dans du JSON
 function util.json_string(s)
     s = s:gsub('[%c"\\]', function(c)
         if c == '"' then return '\\"' end

@@ -1,10 +1,9 @@
--- Accès à la base SQLite
 local sqlite3 = require("lsqlite3")
 
 local db = {}
 
 db.DONE = sqlite3.DONE
-db.CONSTRAINT = sqlite3.CONSTRAINT   -- violation de contrainte (ex. UNIQUE)
+db.CONSTRAINT = sqlite3.CONSTRAINT
 
 local DB_PATH = "db/data.db"
 local SCHEMA_PATH = "db/schema.sql"
@@ -23,12 +22,10 @@ function db.open()
     return conn
 end
 
----------------------------------------------------------------------------
 -- Requêtes en une ligne. Toutes utilisent des requêtes préparées : les
 -- valeurs passées après le SQL ne sont jamais collées dans la requête.
 -- La connexion est ouverte au premier appel et fermée par le routeur à la
 -- fin de la requête HTTP (db.close()).
----------------------------------------------------------------------------
 
 local current = nil
 

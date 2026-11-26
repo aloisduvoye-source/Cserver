@@ -29,10 +29,6 @@ local function random_hex(n)
     return (bytes:gsub(".", function(c) return string.format("%02x", c:byte()) end))
 end
 
----------------------------------------------------------------------------
--- Mots de passe
----------------------------------------------------------------------------
-
 -- Renvoie une chaîne "$argon2id$v=19$m=...,t=...,p=...$sel$hash" à stocker telle quelle
 function auth.hash_password(password)
     local hash, err = argon2.hash_encoded(password, random_hex(16), ARGON2_OPTIONS)
@@ -54,15 +50,11 @@ function auth.dummy_verify(password)
     auth.hash_password(password)
 end
 
----------------------------------------------------------------------------
--- Sessions
----------------------------------------------------------------------------
-
 -- Crée une session pour user_id et renvoie l'en-tête Set-Cookie à envoyer
 function auth.create_session(user_id)
     local token = random_hex(32)
     local now = os.time()
-    db.exec("DELETE FROM sessions WHERE expires <= ?", now)   -- ménage : sessions expirées
+    db.exec("DELETE FROM sessions WHERE expires <= ?", now)
     db.exec("INSERT INTO sessions(token, user_id, expires) VALUES (?, ?, ?)",
             token, user_id, now + SESSION_DURATION)
     return auth.session_cookie(token, SESSION_DURATION)
@@ -78,7 +70,6 @@ end
 
 local function session_token(req)
     local token = util.parse_cookies(req.headers["cookie"]).session
-    -- Un jeton valide fait exactement 64 caractères hexadécimaux
     if token and token:match("^%x+$") and #token == 64 then return token end
     return nil
 end
@@ -102,10 +93,6 @@ function auth.destroy_session(req)
     end
     return auth.session_cookie("", 0)
 end
-
----------------------------------------------------------------------------
--- Limitation des essais de connexion
----------------------------------------------------------------------------
 
 function auth.too_many_failures(ip)
     local row = db.query_one("SELECT count(*) AS n FROM login_failures WHERE ip = ? AND time > ?",

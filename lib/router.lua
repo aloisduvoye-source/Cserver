@@ -87,7 +87,6 @@ local function on_error(err)
     return debug.traceback(tostring(err), 2)
 end
 
--- Fusionne plusieurs tables de routes : router.merge(a.routes, b.routes)
 function router.merge(...)
     local all = {}
     for _, routes in ipairs({ ... }) do

@@ -19,9 +19,7 @@
 #include<lauxlib.h>
 #include<lualib.h>
 
-#define PORT 8080           // port d'écoute du serveur
-// Adresse d'écoute. 127.0.0.1 : seule cette machine (et donc Caddy) peut joindre le
-// serveur, impossible de contourner HTTPS. "0.0.0.0" pour accepter les autres machines.
+#define PORT 8080
 #define BIND_ADDRESS "127.0.0.1"
 #define MAX_CLIENTS 100     // processus enfants simultanés, au-delà on répond 503
 #define MAX_REQUEST 65536   // en-têtes + corps, au-delà on refuse
@@ -32,7 +30,6 @@
 // puis l'application (dossier courant), puis les chemins par défaut de Lua
 static char lua_path[PATH_MAX * 2];
 
-// Nouvel état Lua avec les bibliothèques standard et le bon package.path
 lua_State *new_lua_state(void){
 	lua_State *L = luaL_newstate();
 	luaL_openlibs(L);
@@ -71,7 +68,7 @@ int write_all(int fd, const void *data, size_t len){
 	while (len > 0){
 		ssize_t n = write(fd, p, len);
 		if (n < 0){
-			if (errno == EINTR) continue;   // interrompu par un signal : on réessaie
+			if (errno == EINTR) continue;
 			return -1;
 		}
 		p += n;
@@ -168,7 +165,6 @@ int append_header(char *out, size_t size, size_t *len, const char *name, const c
 	return 0;
 }
 
-// Construit la ligne de statut et les en-têtes à partir de la table Lua à l'index idx.
 // Une valeur peut être une chaîne ou une liste de chaînes (plusieurs Set-Cookie).
 int build_headers(lua_State *L, int idx, int status, size_t body_len, char *out, size_t size, size_t *len){
 	int n = snprintf(out, size, "HTTP/1.0 %d %s\r\n", status, status_text(status));
@@ -266,8 +262,7 @@ void handle_lua(int client, const char *ip, const char *method, const char *path
 	lua_close(L);
 }
 
-// Appelle init() dans app.lua une fois au démarrage (schéma de la base...).
-// Renvoie -1 en cas d'erreur : le serveur ne doit pas démarrer.
+// Appelle init() de app.lua au démarrage. -1 : le serveur ne doit pas démarrer.
 int init_lua(void){
 	lua_State *L = new_lua_state();
 
@@ -335,7 +330,6 @@ void handle_client(int client, const char *ip){
 		char *eol = strstr(request, "\r\n");
 		const char *headers = eol ? eol + 2 : headers_end;
 
-		// Cherche Content-Length (insensible à la casse) dans les en-têtes
 		size_t content_length = 0;
 		const char *line = headers;
 		while (line != NULL && *line != '\0'){
@@ -393,7 +387,7 @@ void handle_client(int client, const char *ip){
 
 	if (write_all(client, header, lenght) == 0){
 		while ((count = read(file, buffer, sizeof(buffer))) >0){
-			if (write_all(client, buffer, count) < 0) break;   // client parti : inutile de continuer
+			if (write_all(client, buffer, count) < 0) break;
 		}
 	}
 	close(file);
@@ -414,7 +408,6 @@ void on_child_exit(int sig){
 	errno = saved_errno;
 }
 
-// Réponse envoyée directement par le parent quand il y a trop de clients.
 // MSG_DONTWAIT : le parent ne doit jamais rester bloqué sur un client.
 void send_busy(int client){
 	const char *response =

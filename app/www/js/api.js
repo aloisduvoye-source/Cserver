@@ -1,6 +1,3 @@
-// Fonctions communes aux pages qui parlent à l'API.
-// Chargé comme module : import { ... } from "/js/api.js";
-
 // Utilisateur connecté ({ username }) ou null
 export async function utilisateurConnecte() {
     const res = await fetch("/api/me");
@@ -13,7 +10,6 @@ export async function redirigerSiConnecte(url) {
     if (await utilisateurConnecte()) location.replace(url);
 }
 
-// POST simple, sans corps ou avec un corps déjà préparé
 export function post(url, body) {
     return fetch(url, { method: "POST", body });
 }

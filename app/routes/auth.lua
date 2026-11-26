@@ -1,4 +1,3 @@
--- Routes d'authentification : /api/register, /api/login, /api/logout, /api/me
 local db = require("lib.db")
 local auth = require("lib.auth")
 local check = require("lib.check")
@@ -46,12 +45,10 @@ function account.login(req)
     return { username = user.username }, { ["Set-Cookie"] = auth.create_session(user.id) }
 end
 
--- POST /api/logout : ferme la session et efface le cookie
 function account.logout(req)
     return 204, nil, { ["Set-Cookie"] = auth.destroy_session(req) }
 end
 
--- GET /api/me : utilisateur connecté, ou 401
 function account.me(req)
     local user = req:user() or http.fail(401, "non connecté")
     return { username = user.username }

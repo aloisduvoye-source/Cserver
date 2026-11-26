@@ -19,7 +19,6 @@ async function charger() {
     }
 }
 
-// Formulaire visible seulement si connecté, sinon lien vers la page compte
 async function verifierCompte() {
     const zone = document.getElementById("compte");
     const lien = document.createElement("a");

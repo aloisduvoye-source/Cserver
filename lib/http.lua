@@ -1,4 +1,3 @@
--- Réponses et erreurs HTTP utilisées par les routes et le routeur
 local http = {}
 
 local Response = { __name = "http.response" }
@@ -14,7 +13,6 @@ function http.is_response(value)
     return getmetatable(value) == Response
 end
 
--- return http.redirect("/compte.html")
 function http.redirect(location, status)
     return http.response(status or 303, nil, { Location = location })
 end
