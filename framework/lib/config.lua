@@ -1,5 +1,5 @@
--- Réglages de l'application : config.lua du dossier de l'application, complété par les
--- valeurs par défaut ci-dessous. Les clés du serveur (port, timeout...) sont lues par le C.
+-- Réglages de l'application : config.lua (et config.local.lua) du dossier de l'application,
+-- complétés par les valeurs par défaut ci-dessous. Les clés du serveur (port, timeout...) sont lues par le C.
 --   local config = require("lib.config")
 --   config.db_path
 local defaults = {
@@ -22,21 +22,25 @@ local server_keys = {
 local config = {}
 for k, v in pairs(defaults) do config[k] = v end
 
-local file = io.open("config.lua", "r")
-if file then
-    file:close()
-    local values = dofile("config.lua")
-    if type(values) ~= "table" then
-        error("config.lua doit renvoyer une table : return { ... }", 0)
-    end
-    for k, v in pairs(values) do
-        if defaults[k] ~= nil then
-            if type(v) ~= type(defaults[k]) then
-                error(("config.lua : %s doit être de type %s"):format(k, type(defaults[k])), 0)
+-- config.lua (suivi par git), puis config.local.lua (propre à la machine, ignoré par git)
+-- dont les clés remplacent celles de config.lua
+for _, path in ipairs({ "config.lua", "config.local.lua" }) do
+    local file = io.open(path, "r")
+    if file then
+        file:close()
+        local values = dofile(path)
+        if type(values) ~= "table" then
+            error(path .. " doit renvoyer une table : return { ... }", 0)
+        end
+        for k, v in pairs(values) do
+            if defaults[k] ~= nil then
+                if type(v) ~= type(defaults[k]) then
+                    error(("%s : %s doit être de type %s"):format(path, k, type(defaults[k])), 0)
+                end
+                config[k] = v
+            elseif not server_keys[k] then
+                error(("%s : clé inconnue « %s » (faute de frappe ?)"):format(path, tostring(k)), 0)
             end
-            config[k] = v
-        elseif not server_keys[k] then
-            error(("config.lua : clé inconnue « %s » (faute de frappe ?)"):format(tostring(k)), 0)
         end
     end
 end

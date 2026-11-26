@@ -1,2 +1,3 @@
 server
 */db/*.db*
+*/config.local.lua

@@ -48,6 +48,9 @@ lua_State *new_lua_state(void){
 	return L;
 }
 
+// Fichier de config en cours de lecture, pour les messages d'erreur
+static const char *current_config = "config.lua";
+
 // Lit l'entier key de la table au sommet de la pile. Absent : out est gardé.
 static int config_int(lua_State *L, const char *key, int *out, int min, int max){
 	int ok = 0;
@@ -58,7 +61,7 @@ static int config_int(lua_State *L, const char *key, int *out, int min, int max)
 		lua_Integer v = lua_tointeger(L, -1);
 		if (v >= min && v <= max){ *out = (int)v; ok = 1; }
 	}
-	if (!ok) fprintf(stderr, "config.lua : %s doit être un entier entre %d et %d\n", key, min, max);
+	if (!ok) fprintf(stderr, "%s : %s doit être un entier entre %d et %d\n", current_config, key, min, max);
 	lua_pop(L, 1);
 	return ok ? 0 : -1;
 }
@@ -73,23 +76,24 @@ static int config_string(lua_State *L, const char *key, char *out, size_t size){
 		const char *s = lua_tolstring(L, -1, &len);
 		if (len > 0 && len < size){ memcpy(out, s, len + 1); ok = 1; }
 	}
-	if (!ok) fprintf(stderr, "config.lua : %s doit être une chaîne non vide de moins de %zu caractères\n", key, size);
+	if (!ok) fprintf(stderr, "%s : %s doit être une chaîne non vide de moins de %zu caractères\n", current_config, key, size);
 	lua_pop(L, 1);
 	return ok ? 0 : -1;
 }
 
-// Charge config.lua s'il existe. -1 : le serveur ne doit pas démarrer.
-int load_config(void){
-	if (access("config.lua", F_OK) != 0) return 0;
+// Lit un fichier de config et remplace les réglages qu'il définit. Absent : rien à faire.
+static int load_config_file(const char *path){
+	if (access(path, F_OK) != 0) return 0;
+	current_config = path;
 
 	lua_State *L = new_lua_state();
-	if (luaL_dofile(L, "config.lua") != LUA_OK){
-		fprintf(stderr, "config.lua : %s\n", lua_tostring(L, -1));
+	if (luaL_dofile(L, path) != LUA_OK){
+		fprintf(stderr, "%s : %s\n", path, lua_tostring(L, -1));
 		lua_close(L);
 		return -1;
 	}
 	if (!lua_istable(L, -1)){
-		fprintf(stderr, "config.lua doit renvoyer une table : return { ... }\n");
+		fprintf(stderr, "%s doit renvoyer une table : return { ... }\n", path);
 		lua_close(L);
 		return -1;
 	}
@@ -104,6 +108,13 @@ int load_config(void){
 	err |= config_string(L, "webmedia", cfg.webmedia, sizeof(cfg.webmedia));
 	lua_close(L);
 	return err ? -1 : 0;
+}
+
+// config.lua (suivi par git), puis config.local.lua (propre à la machine, ignoré par
+// git) dont les clés remplacent celles de config.lua. -1 : le serveur ne doit pas démarrer.
+int load_config(void){
+	if (load_config_file("config.lua") < 0) return -1;
+	return load_config_file("config.local.lua");
 }
 
 // ./server --get KEY [dossier] : affiche la valeur utilisée (pour make free, les tests...)
