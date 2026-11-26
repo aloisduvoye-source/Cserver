@@ -7,4 +7,4 @@ if (heading) {
     });
 }
 
-console.log("script.js chargé depuis le serveur C");
+console.log("index.js chargé depuis le serveur C");

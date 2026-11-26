@@ -70,12 +70,32 @@ contains() {
     else fail "$1 : « $2 » absent de — $(head -c 200 "$BODY")"; fi
 }
 
+# mime "description" "type attendu" URL
+mime() {
+    local got
+    got=$(curl -s -o /dev/null -w '%{content_type}' --max-time 10 "$3")
+    if [ "$got" = "$2" ]; then ok "$1"; else fail "$1 : type attendu $2, reçu $got"; fi
+}
+
 echo "== fichiers statiques"
 expect "page d'accueil"                 200 "$URL/"
 expect "page du livre d'or"             200 "$URL/livre.html"
 expect "fichier absent"                 404 "$URL/nope"
 expect "remontée de dossier refusée"    404 --path-as-is "$URL/../server.c"
 expect "query string ignorée"           200 "$URL/index.html?fbclid=x"
+mime "type HTML"                        "text/html"        "$URL/index.html"
+mime "type CSS"                         "text/css"         "$URL/css/style.css"
+mime "type JS"                          "text/javascript"  "$URL/js/api.js"
+mime "type JPEG (.jpeg)"                "image/jpeg"       "$URL/img/btw.jpeg"
+mime "type SVG"                         "image/svg+xml"    "$URL/favicon.svg"
+
+echo "== liens des pages (href et src locaux)"
+for page in "$TMP"/app/www/*.html; do
+    for link in $(grep -o '\(href\|src\)="/[^"]*"' "$page" | cut -d'"' -f2 | sort -u); do
+        [ "$link" = "/nope" ] && continue   # lien volontairement cassé (démo 404)
+        expect "$(basename "$page") -> $link" 200 "$URL$link"
+    done
+done
 
 echo "== routage"
 expect "route inconnue"                 404 "$URL/api/zzz"

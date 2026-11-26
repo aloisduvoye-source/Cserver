@@ -40,12 +40,20 @@ lua_State *new_lua_state(void){
 char *content_type(char* filename){
 	char *dot =strrchr(filename, '.');
 	if (dot == NULL) return "text/plain";
-	if (strcmp(dot, ".html") == 0) return "text/html";
-	if (strcmp(dot, ".css") == 0) return "text/css";
-	if (strcmp(dot, ".png") == 0) return "image/png";
-	if (strcmp(dot, ".jpg") == 0) return "image/jpeg";
-	if (strcmp(dot, ".js") == 0) return "text/javascript";
-	if (strcmp(dot, ".svg") == 0) return "image/svg+xml";
+	// strcasecmp : ".JPG" est reconnu comme ".jpg"
+	if (strcasecmp(dot, ".html") == 0) return "text/html";
+	if (strcasecmp(dot, ".css") == 0) return "text/css";
+	if (strcasecmp(dot, ".js") == 0) return "text/javascript";
+	if (strcasecmp(dot, ".json") == 0) return "application/json";
+	if (strcasecmp(dot, ".txt") == 0) return "text/plain; charset=utf-8";
+	if (strcasecmp(dot, ".png") == 0) return "image/png";
+	if (strcasecmp(dot, ".jpg") == 0) return "image/jpeg";
+	if (strcasecmp(dot, ".jpeg") == 0) return "image/jpeg";
+	if (strcasecmp(dot, ".gif") == 0) return "image/gif";
+	if (strcasecmp(dot, ".webp") == 0) return "image/webp";
+	if (strcasecmp(dot, ".svg") == 0) return "image/svg+xml";
+	if (strcasecmp(dot, ".ico") == 0) return "image/x-icon";
+	if (strcasecmp(dot, ".woff2") == 0) return "font/woff2";
 	return "text/plain";
 }
 

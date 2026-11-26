@@ -1,3 +1,5 @@
+import { utilisateurConnecte, brancherFormulaire } from "/js/api.js";
+
 const form = document.getElementById("form");
 const statut = document.getElementById("statut");
 const liste = document.getElementById("messages");
@@ -23,34 +25,18 @@ async function verifierCompte() {
     const lien = document.createElement("a");
     lien.href = "/compte.html";
 
-    const res = await fetch("/api/me");
-    if (res.ok) {
-        const user = await res.json();
+    const user = await utilisateurConnecte();
+    if (user) {
         lien.textContent = "mon compte";
         zone.replaceChildren(`Connecté en tant que ${user.username} (`, lien, ")");
-        form.hidden = false;
     } else {
         lien.textContent = "Connecte-toi";
         zone.replaceChildren(lien, " pour écrire un message.");
-        form.hidden = true;
     }
+    form.hidden = !user;
 }
 
-form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const res = await fetch("/api/messages", {
-        method: "POST",
-        body: new URLSearchParams(new FormData(form)),
-    });
-
-    if (res.ok) {
-        form.reset();
-        statut.textContent = "";
-        charger();
-    } else {
-        statut.textContent = await res.text();
-    }
-});
+brancherFormulaire(form, "/api/messages", statut, charger);
 
 verifierCompte();
 charger();
