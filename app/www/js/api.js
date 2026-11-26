@@ -14,6 +14,10 @@ export function post(url, body) {
     return fetch(url, { method: "POST", body });
 }
 
+export function supprimer(url) {
+    return fetch(url, { method: "DELETE" });
+}
+
 // Envoie form à url en POST à chaque validation.
 // Succès : vide le formulaire et le message d'erreur, puis appelle apresSucces(réponse).
 // Échec : affiche le texte renvoyé par le serveur dans l'élément statut.

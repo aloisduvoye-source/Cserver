@@ -137,7 +137,17 @@ contains "bon message renvoyé"          "\"id\":$ID"
 expect "id inexistant"                  404 "$URL/api/messages/999999"
 expect "id non numérique"               400 "$URL/api/messages/abc"
 expect "segment en trop"                404 "$URL/api/messages/$ID/x"
-expect "méthode non prévue sur :id"     405 -X DELETE "$URL/api/messages/$ID"
+expect "méthode non prévue sur :id"     405 -X PUT "$URL/api/messages/$ID"
+
+echo "== suppression d'un message"
+JAR2=$TMP/cookies2
+expect "deuxième compte"                201 -c "$JAR2" -d 'username=bob&password=motdepasse2' "$URL/api/register"
+expect "supprimer sans être connecté"   401 -X DELETE "$URL/api/messages/$ID"
+expect "supprimer le message d'un autre" 403 -b "$JAR2" -X DELETE "$URL/api/messages/$ID"
+expect "supprimer un id invalide"       400 -b "$JAR" -X DELETE "$URL/api/messages/abc"
+expect "supprimer un id inexistant"     404 -b "$JAR" -X DELETE "$URL/api/messages/999999"
+expect "supprimer son propre message"   204 -b "$JAR" -X DELETE "$URL/api/messages/$ID"
+expect "message bien supprimé"          404 "$URL/api/messages/$ID"
 
 echo "== écritures simultanées"
 CODES=$(for i in $(seq 20); do
