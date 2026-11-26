@@ -131,6 +131,13 @@ expect "poster"                         201 -b "$JAR" --data-urlencode 'message=
 expect "liste"                          200 "$URL/api/messages"
 contains "message signé du compte"      '"nom":"Alice"'
 contains "HTML stocké comme du texte"   '<script>alert(1)</script> ça va ?'
+ID=$(grep -o '"id":[0-9]*' "$BODY" | head -1 | cut -d: -f2)
+expect "un message par son id"          200 "$URL/api/messages/$ID"
+contains "bon message renvoyé"          "\"id\":$ID"
+expect "id inexistant"                  404 "$URL/api/messages/999999"
+expect "id non numérique"               400 "$URL/api/messages/abc"
+expect "segment en trop"                404 "$URL/api/messages/$ID/x"
+expect "méthode non prévue sur :id"     405 -X DELETE "$URL/api/messages/$ID"
 
 echo "== écritures simultanées"
 CODES=$(for i in $(seq 20); do

@@ -2,7 +2,8 @@
 --
 -- Une route est une fonction(req). Avant l'appel, req reçoit :
 --   req.form     champs du formulaire envoyé (corps urlencoded)
---   req.params   paramètres de la query string (?page=2 -> req.params.page)
+--   req.params   paramètres du chemin : route "/api/messages/:id", URL /api/messages/42 -> req.params.id = "42"
+--   req.query    paramètres de la query string (?page=2 -> req.query.page), chaîne brute dans req.query_string
 --   req.cookies  cookies envoyés par le navigateur
 --   req:user()           utilisateur connecté { id, username } ou nil
 --   req:require_user()   idem, mais interrompt la route avec une 401 si non connecté
@@ -43,7 +44,8 @@ local function prepare(req)
     else
         req.form = {}
     end
-    req.params = util.parse_form(req.query)
+    req.query_string = req.query
+    req.query = util.parse_form(req.query_string)
     req.cookies = util.parse_cookies(req.headers["cookie"])
     return setmetatable(req, Request)
 end
@@ -87,6 +89,56 @@ local function on_error(err)
     return debug.traceback(tostring(err), 2)
 end
 
+-- Les valeurs des paramètres de chemin arrivent encodées (%20, %C3%A9...)
+local function decode_path(s)
+    return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+end
+
+-- "/api/messages/:id" -> motif "^/api/messages/([^/]+)$" et noms { "id" }
+local function compile(path)
+    local names, parts = {}, {}
+    for segment in path:gmatch("[^/]+") do
+        local name = segment:match("^:([%w_]+)$")
+        if name then
+            names[#names + 1] = name
+            parts[#parts + 1] = "([^/]+)"
+        else
+            parts[#parts + 1] = segment:gsub("%W", "%%%0")
+        end
+    end
+    return "^/" .. table.concat(parts, "/") .. "$", names
+end
+
+-- Route correspondant à path, et ses paramètres. Les chemins fixes passent avant les
+-- chemins à paramètres, et parmi ceux-ci le moins de paramètres d'abord :
+-- /api/messages/recent est trouvé avant /api/messages/:id
+local function find(routes, path)
+    local exact = routes[path]
+    if exact and not path:find(":", 1, true) then return exact, {} end
+
+    local candidates = {}
+    for route_path, methods in pairs(routes) do
+        if route_path:find(":", 1, true) then
+            local pattern, names = compile(route_path)
+            candidates[#candidates + 1] = { path = route_path, pattern = pattern, names = names, methods = methods }
+        end
+    end
+    table.sort(candidates, function(a, b)
+        if #a.names ~= #b.names then return #a.names < #b.names end
+        return a.path < b.path
+    end)
+
+    for _, c in ipairs(candidates) do
+        local values = { path:match(c.pattern) }
+        if #values > 0 then
+            local params = {}
+            for i, name in ipairs(c.names) do params[name] = decode_path(values[i]) end
+            return c.methods, params
+        end
+    end
+    return nil
+end
+
 function router.merge(...)
     local all = {}
     for _, routes in ipairs({ ... }) do
@@ -98,14 +150,16 @@ function router.merge(...)
     return all
 end
 
--- routes : { ["/api/x"] = { GET = fn, POST = fn }, ... }
+-- routes : { ["/api/x"] = { GET = fn, POST = fn }, ["/api/x/:id"] = { DELETE = fn }, ... }
 function router.handle(routes, req)
-    local route = routes[req.path]
+    local route, params = find(routes, req.path)
     if not route then return finish(404, "inconnu") end
     local action = route[req.method]
     if not action then return finish(405, "methode non autorisee") end
 
-    local results = table.pack(xpcall(action, on_error, prepare(req)))
+    req = prepare(req)
+    req.params = params
+    local results = table.pack(xpcall(action, on_error, req))
     db.close()
 
     if results[1] then

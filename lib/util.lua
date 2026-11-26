@@ -8,7 +8,7 @@ function util.url_decode(s)
 end
 
 -- "nom=a&message=b" -> { nom = "a", message = "b" }
--- Sert aussi pour la query string (req.query)
+-- Sert aussi pour la query string (req.query_string)
 function util.parse_form(s)
     local form = {}
     for k, v in s:gmatch("([^&=]+)=([^&]*)") do
