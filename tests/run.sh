@@ -21,6 +21,16 @@ curl -s --max-time 20 --limit-rate 1M -o "$TMP/recu.bin" "$URL/gros.bin"
 if cmp -s "$TMP/app/www/gros.bin" "$TMP/recu.bin"; then ok "gros fichier reçu en entier (client lent)"
 else fail "gros fichier : $(stat -c %s "$TMP/recu.bin" 2>/dev/null || echo 0) octets reçus sur 2000000"; fi
 
+echo "== en-têtes de sécurité"
+header "fichier statique : nosniff"     "X-Content-Type-Options: nosniff" "$URL/"
+header "fichier statique : CSP"         "Content-Security-Policy: default-src 'self'" "$URL/"
+header "fichier statique : cadres"      "X-Frame-Options: DENY" "$URL/"
+header "fichier statique : referrer"    "Referrer-Policy: same-origin" "$URL/"
+header "404 : nosniff"                  "X-Content-Type-Options: nosniff" "$URL/nope"
+header "route Lua : nosniff"            "X-Content-Type-Options: nosniff" "$URL/api/messages"
+header "route Lua : CSP"                "Content-Security-Policy:" "$URL/api/messages"
+header "erreur du serveur : nosniff"    "X-Content-Type-Options: nosniff" -X PUT "$URL/api/messages"
+
 echo "== liens des pages (href et src locaux)"
 for page in "$TMP"/app/www/*.html; do
     for link in $(grep -o '\(href\|src\)="/[^"]*"' "$page" | cut -d'"' -f2 | sort -u); do

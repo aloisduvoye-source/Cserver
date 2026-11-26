@@ -169,23 +169,53 @@ int write_all(int fd, const void *data, size_t len){
 	return 0;
 }
 
+// En-têtes de sécurité envoyés avec toutes les réponses :
+//   nosniff         : le navigateur respecte Content-Type (pas de script deviné dans un .txt)
+//   X-Frame-Options : le site ne peut pas être affiché dans un cadre d'un autre site (clickjacking)
+//   Referrer-Policy : l'adresse des pages n'est pas transmise aux autres sites
+//   CSP             : scripts, styles, images... seulement depuis le site, pas de code en ligne
+// Une route Lua peut remplacer l'un d'eux en le définissant dans ses en-têtes.
+static const struct { const char *name, *value; } security_headers[] = {
+	{ "X-Content-Type-Options", "nosniff" },
+	{ "X-Frame-Options", "DENY" },
+	{ "Referrer-Policy", "same-origin" },
+	{ "Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" },
+};
+#define SECURITY_COUNT (sizeof(security_headers) / sizeof(security_headers[0]))
+
+// Les mêmes, sous forme de texte "Nom: valeur\r\n...", construit une fois au démarrage
+static char security_block[1024];
+
+void init_security_block(void){
+	size_t len = 0;
+	for (size_t i = 0; i < SECURITY_COUNT; i++){
+		len += snprintf(security_block + len, sizeof(security_block) - len, "%s: %s\r\n",
+		                security_headers[i].name, security_headers[i].value);
+	}
+}
+
 void send_404(int client){
-	char* response =
-	"HTTP/1.0 404 not found\r\n"
-	"Content-Type: text/html\r\n"
-	"\r\n"
-	"<h1>404 btw.</h1>\n";
-	write_all(client, response, strlen(response));
+	char response[1536];
+	int len = snprintf(response, sizeof(response),
+		"HTTP/1.0 404 not found\r\n"
+		"Content-Type: text/html\r\n"
+		"%s"
+		"\r\n"
+		"<h1>404 btw.</h1>\n",
+		security_block
+	);
+	write_all(client, response, len);
 }
 
 void send_error(int client, int status, const char *text){
-	char response[256];
+	char response[1536];
 	int len = snprintf(response, sizeof(response),
 		"HTTP/1.0 %d %s\r\n"
 		"Content-Type: text/plain\r\n"
+		"%s"
 		"\r\n"
 		"%d %s\n",
-		status, text, status, text
+		status, text, security_block, status, text
 	);
 	write_all(client, response, len);
 }
@@ -263,10 +293,14 @@ int build_headers(lua_State *L, int idx, int status, size_t body_len, char *out,
 	if (n < 0 || (size_t)n >= size) return -1;
 	*len = n;
 
+	int overridden[SECURITY_COUNT] = { 0 };
 	lua_pushnil(L);
 	while (lua_next(L, idx) != 0){
 		if (lua_type(L, -2) != LUA_TSTRING){ lua_pop(L, 2); return -1; }
 		const char *name = lua_tostring(L, -2);
+		for (size_t i = 0; i < SECURITY_COUNT; i++){
+			if (strcasecmp(name, security_headers[i].name) == 0) overridden[i] = 1;
+		}
 
 		if (strcasecmp(name, "Content-Length") == 0){
 			// calculé par le serveur
@@ -285,6 +319,10 @@ int build_headers(lua_State *L, int idx, int status, size_t body_len, char *out,
 			return -1;
 		}
 		lua_pop(L, 1);
+	}
+
+	for (size_t i = 0; i < SECURITY_COUNT; i++){
+		if (!overridden[i] && append_header(out, size, len, security_headers[i].name, security_headers[i].value) < 0) return -1;
 	}
 
 	n = snprintf(out + *len, size - *len, "Content-Length: %zu\r\n\r\n", body_len);
@@ -469,13 +507,14 @@ void handle_client(int client, const char *ip){
 		return;
 	}
 
-	char header[256];
+	char header[1536];
 	int lenght = snprintf(header, sizeof(header),
 		"HTTP/1.0 200 OK\r\n"
 		"Content-Type: %s\r\n"
 		"Content-Length: %ld\r\n"
+		"%s"
 		"\r\n",
-		content_type(filename),(long)info.st_size
+		content_type(filename),(long)info.st_size, security_block
 	);
 	char buffer[4096];
 	ssize_t count;
@@ -505,13 +544,17 @@ void on_child_exit(int sig){
 
 // MSG_DONTWAIT : le parent ne doit jamais rester bloqué sur un client.
 void send_busy(int client){
-	const char *response =
+	char response[1536];
+	int len = snprintf(response, sizeof(response),
 		"HTTP/1.0 503 Service Unavailable\r\n"
 		"Content-Type: text/plain\r\n"
 		"Retry-After: 1\r\n"
+		"%s"
 		"\r\n"
-		"503 serveur occupé, réessaie dans un instant\n";
-	send(client, response, strlen(response), MSG_DONTWAIT);
+		"503 serveur occupé, réessaie dans un instant\n",
+		security_block
+	);
+	send(client, response, len, MSG_DONTWAIT);
 }
 
 int main(int argc, char **argv){
@@ -553,6 +596,8 @@ int main(int argc, char **argv){
 		fprintf(stderr, "dossier d'application introuvable : %s\n", app_dir);
 		exit(1);
 	}
+
+	init_security_block();
 
 	if (load_config() < 0){
 		fprintf(stderr, "configuration invalide, arrêt\n");

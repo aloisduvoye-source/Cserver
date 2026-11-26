@@ -101,6 +101,14 @@ mime() {
     if [ "$got" = "$2" ]; then ok "$1"; else fail "$1 : type attendu $2, reçu $got"; fi
 }
 
+# header "description" "Nom: début de la valeur" [arguments curl...] : en-tête présent dans la réponse
+header() {
+    local desc=$1 expected=$2
+    shift 2
+    if curl -s -o /dev/null -D - --max-time 10 "$@" | tr -d '\r' | grep -qiF -- "$expected"; then ok "$desc"
+    else fail "$desc : en-tête « $expected » absent"; fi
+}
+
 # Dernière étape : vérifie le journal du serveur, affiche le bilan, code de sortie
 finish() {
     echo "== journal du serveur"
