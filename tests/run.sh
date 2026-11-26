@@ -134,4 +134,20 @@ expect "places libérées après timeout"  200 "$URL/"
 kill "${IDLE[@]}" 2>/dev/null
 wait "${IDLE[@]}" 2>/dev/null
 
+echo "== journal des requêtes"
+LOG=$TMP/server.log
+DATE='[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}'
+if grep -qE "^$DATE 127\.0\.0\.1 GET / 200 [0-9.]+ms$" "$LOG"; then ok "ligne de journal complète"; else fail "aucune ligne « date ip GET / 200 durée »"; fi
+grep -qE " GET /nope 404 " "$LOG" && ok "404 journalisé" || fail "404 absent du journal"
+grep -qE " POST /api/messages 201 " "$LOG" && ok "route Lua journalisée" || fail "POST /api/messages 201 absent du journal"
+grep -qE " - - 503 " "$LOG" && ok "503 du plafond journalisé" || fail "503 absent du journal"
+curl -s -o /dev/null "$URL/index.html?jeton=secret123"
+sleep 0.2
+grep -q "secret123" "$LOG" && fail "la query string apparaît dans le journal" || ok "query string absente du journal"
+bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT; printf 'GET /\033[31mrouge HTTP/1.0\r\n\r\n' >&3; cat <&3 > /dev/null" 2>/dev/null
+sleep 0.2
+if grep -q $'\033' "$LOG"; then fail "caractère d'échappement écrit dans le journal"
+elif grep -q 'GET /?\[31mrouge 404' "$LOG"; then ok "caractères de contrôle remplacés par ?"
+else fail "requête avec caractère de contrôle absente du journal"; fi
+
 finish

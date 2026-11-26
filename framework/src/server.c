@@ -11,6 +11,7 @@
 #include<signal.h>
 #include<errno.h>
 #include<sys/wait.h>
+#include<time.h>
 #include<sys/time.h>
 #include<strings.h>
 #include<ctype.h>
@@ -183,7 +184,37 @@ void init_security_block(void){
 	}
 }
 
+// Ce que le processus enfant retient de sa requête, pour sa ligne de journal
+static struct {
+	char method[8];
+	char path[256];   // sans la query string, qui peut contenir des données personnelles
+	int status;       // 0 : aucune réponse envoyée (client parti, timeout...)
+} journal;
+
+// Une ligne par requête : date, IP, méthode, chemin, statut, durée. Les caractères de
+// contrôle du chemin deviennent '?' : un chemin forgé ne doit pas pouvoir envoyer de
+// séquences d'échappement au terminal qui affiche le journal.
+void log_request(const char *ip, const char *method, const char *path, int status, double ms){
+	char date[32];
+	time_t now = time(NULL);
+	strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", localtime(&now));
+
+	char safe[256];
+	size_t i = 0;
+	for (; path[i] != '\0' && i < sizeof(safe) - 1; i++){
+		unsigned char c = path[i];
+		safe[i] = (c < 0x20 || c == 0x7f) ? '?' : c;
+	}
+	safe[i] = '\0';
+
+	char code[12] = "-";
+	if (status > 0) snprintf(code, sizeof(code), "%d", status);
+
+	printf("%s %s %s %s %s %.1fms\n", date, ip, method[0] ? method : "-", safe[0] ? safe : "-", code, ms);
+}
+
 void send_404(int client){
+	journal.status = 404;
 	char response[1536];
 	int len = snprintf(response, sizeof(response),
 		"HTTP/1.0 404 not found\r\n"
@@ -197,6 +228,7 @@ void send_404(int client){
 }
 
 void send_error(int client, int status, const char *text){
+	journal.status = status;
 	char response[1536];
 	int len = snprintf(response, sizeof(response),
 		"HTTP/1.0 %d %s\r\n"
@@ -362,6 +394,7 @@ void handle_lua(int client, const char *ip, const char *method, const char *path
 	}
 
 	int status = (int)lua_tointeger(L, status_idx);
+	journal.status = status;
 	size_t len = 0;
 	const char *resp = lua_isnil(L, body_idx) ? "" : lua_tolstring(L, body_idx, &len);
 
@@ -430,8 +463,6 @@ void handle_client(int client, const char *ip){
 	char method[8], path[256];
 	if (sscanf(request, "%7s %255s", method, path) != 2) return;
 
-	printf("%s %s\n", method, path);
-
 	// Sépare la query string : "/page?x=1" -> path "/page", query "x=1"
 	const char *query = "";
 	char *question = strchr(path, '?');
@@ -439,6 +470,8 @@ void handle_client(int client, const char *ip){
 		*question = '\0';
 		query = question + 1;
 	}
+	snprintf(journal.method, sizeof(journal.method), "%s", method);
+	snprintf(journal.path, sizeof(journal.path), "%s", path);
 
 	if (strstr(path, "..") != NULL){
 		send_404(client);
@@ -508,6 +541,7 @@ void handle_client(int client, const char *ip){
 	char buffer[4096];
 	ssize_t count;
 
+	journal.status = 200;
 	if (write_all(client, header, lenght) == 0){
 		while ((count = read(file, buffer, sizeof(buffer))) >0){
 			if (write_all(client, buffer, count) < 0) break;
@@ -563,6 +597,9 @@ int main(int argc, char **argv){
 	// Écrire vers un client qui a fermé la connexion ne doit pas tuer le processus :
 	// write() renvoie alors une erreur (EPIPE), gérée par write_all
 	signal(SIGPIPE, SIG_IGN);
+
+	// Journal ligne par ligne, même redirigé vers un fichier (sinon tamponné par blocs de 4 Ko)
+	setvbuf(stdout, NULL, _IOLBF, 0);
 
 	// Le framework Lua (framework/lib/) est à côté du binaire, quel que soit le dossier de lancement
 	char exe[PATH_MAX];
@@ -646,11 +683,11 @@ int main(int argc, char **argv){
 		if (active_children >= cfg.max_clients){
 			send_busy(client);
 			close(client);
+			log_request(ip, "", "", 503, 0);
 			continue;
 		}
 
-		printf("client fd %d\n", client);
-		fflush(stdout);
+		fflush(stdout);   // sinon un reste de tampon serait écrit deux fois (parent et enfant)
 
 		// SIGCHLD bloqué pendant fork + incrément : sinon un enfant très rapide pourrait
 		// être décompté au milieu de active_children++ et le compteur serait faux
@@ -680,8 +717,13 @@ int main(int argc, char **argv){
 			setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 			setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
+			struct timespec debut, fin;
+			clock_gettime(CLOCK_MONOTONIC, &debut);
 			handle_client(client, ip);
 			close(client);
+			clock_gettime(CLOCK_MONOTONIC, &fin);
+			log_request(ip, journal.method, journal.path, journal.status,
+			            (fin.tv_sec - debut.tv_sec) * 1e3 + (fin.tv_nsec - debut.tv_nsec) / 1e6);
 			exit(0);
 		}
 
