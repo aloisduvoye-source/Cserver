@@ -9,6 +9,8 @@
 #include<signal.h>
 #include<sys/time.h>
 #include<strings.h>
+#include<ctype.h>
+#include<arpa/inet.h>
 #include<lua.h>
 #include<lauxlib.h>
 #include<lualib.h>
@@ -52,16 +54,110 @@ const char *status_text(int status){
 	switch (status){
 		case 200: return "OK";
 		case 201: return "Created";
+		case 204: return "No Content";
+		case 301: return "Moved Permanently";
+		case 302: return "Found";
+		case 303: return "See Other";
 		case 400: return "Bad Request";
+		case 401: return "Unauthorized";
+		case 403: return "Forbidden";
 		case 404: return "Not Found";
 		case 405: return "Method Not Allowed";
+		case 413: return "Payload Too Large";
+		case 429: return "Too Many Requests";
 		default:  return status < 500 ? "Error" : "Internal Server Error";
 	}
 }
 
-// Passe la requête à la fonction handle(method, path, body) de app.lua
-// et envoie ce qu'elle renvoie : status, content-type, corps
-void handle_lua(int client, const char *method, const char *path, const char *body, size_t body_len){
+// Ajoute les en-têtes de la requête dans la table au sommet de la pile Lua.
+// Les noms sont mis en minuscules (req.headers["cookie"]), un en-tête répété
+// voit ses valeurs jointes par ", ".
+void push_headers(lua_State *L, const char *headers){
+	lua_newtable(L);
+	const char *line = headers;
+	while (*line != '\0'){
+		const char *eol = strstr(line, "\r\n");
+		size_t line_len = eol ? (size_t)(eol - line) : strlen(line);
+		const char *colon = memchr(line, ':', line_len);
+
+		if (colon != NULL && colon > line && colon - line < 128){
+			char name[128];
+			size_t name_len = colon - line;
+			for (size_t i = 0; i < name_len; i++) name[i] = tolower((unsigned char)line[i]);
+			name[name_len] = '\0';
+
+			const char *value = colon + 1;
+			const char *end = line + line_len;
+			while (value < end && (*value == ' ' || *value == '\t')) value++;
+
+			lua_getfield(L, -1, name);
+			if (lua_isstring(L, -1)){
+				lua_pushstring(L, ", ");
+				lua_pushlstring(L, value, end - value);
+				lua_concat(L, 3);   // ancienne valeur .. ", " .. nouvelle
+			} else {
+				lua_pop(L, 1);
+				lua_pushlstring(L, value, end - value);
+			}
+			lua_setfield(L, -2, name);
+		}
+
+		if (eol == NULL) break;
+		line = eol + 2;
+	}
+}
+
+// Ajoute "Nom: valeur\r\n" à out. Refuse les retours à la ligne, qui
+// permettraient d'injecter de faux en-têtes (HTTP response splitting).
+int append_header(char *out, size_t size, size_t *len, const char *name, const char *value){
+	if (name[0] == '\0' || strpbrk(name, "\r\n:") != NULL || strpbrk(value, "\r\n") != NULL) return -1;
+	int n = snprintf(out + *len, size - *len, "%s: %s\r\n", name, value);
+	if (n < 0 || (size_t)n >= size - *len) return -1;
+	*len += n;
+	return 0;
+}
+
+// Construit la ligne de statut et les en-têtes à partir de la table Lua à l'index idx.
+// Une valeur peut être une chaîne ou une liste de chaînes (plusieurs Set-Cookie).
+int build_headers(lua_State *L, int idx, int status, size_t body_len, char *out, size_t size, size_t *len){
+	int n = snprintf(out, size, "HTTP/1.0 %d %s\r\n", status, status_text(status));
+	if (n < 0 || (size_t)n >= size) return -1;
+	*len = n;
+
+	lua_pushnil(L);
+	while (lua_next(L, idx) != 0){
+		if (lua_type(L, -2) != LUA_TSTRING){ lua_pop(L, 2); return -1; }
+		const char *name = lua_tostring(L, -2);
+
+		if (strcasecmp(name, "Content-Length") == 0){
+			// calculé par le serveur
+		} else if (lua_type(L, -1) == LUA_TSTRING || lua_type(L, -1) == LUA_TNUMBER){
+			if (append_header(out, size, len, name, lua_tostring(L, -1)) < 0){ lua_pop(L, 2); return -1; }
+		} else if (lua_type(L, -1) == LUA_TTABLE){
+			lua_Integer count = luaL_len(L, -1);
+			for (lua_Integer i = 1; i <= count; i++){
+				lua_rawgeti(L, -1, i);
+				const char *value = lua_tostring(L, -1);
+				if (value == NULL || append_header(out, size, len, name, value) < 0){ lua_pop(L, 3); return -1; }
+				lua_pop(L, 1);
+			}
+		} else {
+			lua_pop(L, 2);
+			return -1;
+		}
+		lua_pop(L, 1);
+	}
+
+	n = snprintf(out + *len, size - *len, "Content-Length: %zu\r\n\r\n", body_len);
+	if (n < 0 || (size_t)n >= size - *len) return -1;
+	*len += n;
+	return 0;
+}
+
+// Appelle handle(req) dans app.lua, avec req = { method, path, query, headers, body, ip },
+// puis envoie ce qu'elle renvoie : status, table d'en-têtes, corps
+void handle_lua(int client, const char *ip, const char *method, const char *path,
+                const char *query, const char *headers, const char *body, size_t body_len){
 	lua_State *L = luaL_newstate();
 	luaL_openlibs(L);
 
@@ -73,44 +169,53 @@ void handle_lua(int client, const char *method, const char *path, const char *bo
 	}
 
 	lua_getglobal(L, "handle");
-	lua_pushstring(L, method);
-	lua_pushstring(L, path);
-	lua_pushlstring(L, body, body_len);
 
-	if (lua_pcall(L, 3, 3, 0) != LUA_OK){
+	lua_newtable(L);
+	lua_pushstring(L, method);           lua_setfield(L, -2, "method");
+	lua_pushstring(L, path);             lua_setfield(L, -2, "path");
+	lua_pushstring(L, query);            lua_setfield(L, -2, "query");
+	lua_pushstring(L, ip);               lua_setfield(L, -2, "ip");
+	lua_pushlstring(L, body, body_len);  lua_setfield(L, -2, "body");
+	push_headers(L, headers);            lua_setfield(L, -2, "headers");
+
+	if (lua_pcall(L, 1, 3, 0) != LUA_OK){
 		fprintf(stderr, "handle(): %s\n", lua_tostring(L, -1));
 		send_error(client, 500, "Internal Server Error");
 		lua_close(L);
 		return;
 	}
 
-	if (!lua_isinteger(L, -3) || !lua_isstring(L, -2) || !lua_isstring(L, -1)){
-		fprintf(stderr, "handle() doit renvoyer status, content-type, corps\n");
+	int top = lua_gettop(L);
+	int status_idx = top - 2, headers_idx = top - 1, body_idx = top;
+
+	if (!lua_isinteger(L, status_idx) || !lua_istable(L, headers_idx)
+	    || !(lua_isstring(L, body_idx) || lua_isnil(L, body_idx))){
+		fprintf(stderr, "handle() doit renvoyer status (entier), en-têtes (table), corps (chaîne)\n");
 		send_error(client, 500, "Internal Server Error");
 		lua_close(L);
 		return;
 	}
 
-	int status = (int)lua_tointeger(L, -3);
-	const char *type = lua_tostring(L, -2);
-	size_t len;
-	const char *resp = lua_tolstring(L, -1, &len);
+	int status = (int)lua_tointeger(L, status_idx);
+	size_t len = 0;
+	const char *resp = lua_isnil(L, body_idx) ? "" : lua_tolstring(L, body_idx, &len);
 
-	char header[256];
-	int hlen = snprintf(header, sizeof(header),
-		"HTTP/1.0 %d %s\r\n"
-		"Content-Type: %s\r\n"
-		"Content-Length: %zu\r\n"
-		"\r\n",
-		status, status_text(status), type, len
-	);
+	char header[8192];
+	size_t hlen;
+	if (build_headers(L, headers_idx, status, len, header, sizeof(header), &hlen) < 0){
+		fprintf(stderr, "handle(): en-têtes invalides (nom vide, retour à la ligne ou trop longs)\n");
+		send_error(client, 500, "Internal Server Error");
+		lua_close(L);
+		return;
+	}
+
 	write(client, header, hlen);
 	write(client, resp, len);
 
 	lua_close(L);
 }
 
-void handle_client(int client){
+void handle_client(int client, const char *ip){
 	// Lit jusqu'à la fin des en-têtes (ligne vide), qui peut arriver en plusieurs morceaux
 	static char request[MAX_REQUEST + 1];
 	size_t total = 0;
@@ -133,22 +238,34 @@ void handle_client(int client){
 
 	printf("%s %s\n", method, path);
 
+	// Sépare la query string : "/page?x=1" -> path "/page", query "x=1"
+	const char *query = "";
+	char *question = strchr(path, '?');
+	if (question != NULL){
+		*question = '\0';
+		query = question + 1;
+	}
+
 	if (strstr(path, "..") != NULL){
 		send_404(client);
 		return;
 	}
 
 	if (strncmp(path, "/api/", 5) == 0){
+		// Isole le bloc d'en-têtes : de la fin de la ligne de requête jusqu'à la ligne vide
+		*headers_end = '\0';
+		char *eol = strstr(request, "\r\n");
+		const char *headers = eol ? eol + 2 : headers_end;
+
 		// Cherche Content-Length (insensible à la casse) dans les en-têtes
 		size_t content_length = 0;
-		*headers_end = '\0';
-		char *line = strstr(request, "\r\n");
-		while (line != NULL){
-			line += 2;
+		const char *line = headers;
+		while (line != NULL && *line != '\0'){
 			if (strncasecmp(line, "Content-Length:", 15) == 0){
 				content_length = strtoul(line + 15, NULL, 10);
 			}
 			line = strstr(line, "\r\n");
+			if (line) line += 2;
 		}
 
 		char *body = headers_end + 4;
@@ -165,7 +282,7 @@ void handle_client(int client){
 			total += n;
 		}
 
-		handle_lua(client, method, path, body, content_length);
+		handle_lua(client, ip, method, path, query, headers, body, content_length);
 		return;
 	}
 
@@ -234,11 +351,16 @@ int main(){
 	printf("listening on 8080\n");
 	while (1){
 
-		int client = accept(server, NULL, NULL);
+		struct sockaddr_in client_addr;
+		socklen_t addr_len = sizeof(client_addr);
+		int client = accept(server, (struct sockaddr *)&client_addr, &addr_len);
 		if (client <0 ){
 			perror("accept");
 			continue;
 		}
+
+		char ip[INET_ADDRSTRLEN];
+		inet_ntop(AF_INET, &client_addr.sin_addr, ip, sizeof(ip));
 
 		printf("client fd %d\n", client);
 		fflush(stdout);
@@ -259,7 +381,7 @@ int main(){
 			setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 			setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
-			handle_client(client);
+			handle_client(client, ip);
 			close(client);
 			exit(0);
 		}

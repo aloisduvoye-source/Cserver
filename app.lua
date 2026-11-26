@@ -33,7 +33,9 @@ local function open_db()
     return db
 end
 
-function handle(method, path, body)
+function handle(req)
+    local method, path, body = req.method, req.path, req.body
+
     if path == "/api/messages" and method == "POST" then
         local form = {}
         for k, v in body:gmatch("([^&=]+)=([^&]*)") do
@@ -41,10 +43,10 @@ function handle(method, path, body)
         end
 
         if not form.nom or form.nom == "" or not form.message or form.message == "" then
-            return 400, "text/plain", "nom et message obligatoires"
+            return 400, { ["Content-Type"] = "text/plain" }, "nom et message obligatoires"
         end
         if #form.nom > 100 or #form.message > 2000 then
-            return 400, "text/plain", "nom ou message trop long"
+            return 400, { ["Content-Type"] = "text/plain" }, "nom ou message trop long"
         end
 
         local db = open_db()
@@ -60,7 +62,7 @@ function handle(method, path, body)
         if rc ~= sqlite3.DONE then
             error("insert: code " .. rc)
         end
-        return 201, "text/plain", "ok"
+        return 201, { ["Content-Type"] = "text/plain" }, "ok"
     end
 
     if path == "/api/messages" and method == "GET" then
@@ -71,12 +73,12 @@ function handle(method, path, body)
                 json_string(row.nom), json_string(row.texte), json_string(row.date))
         end
         db:close()
-        return 200, "application/json", "[" .. table.concat(items, ",") .. "]"
+        return 200, { ["Content-Type"] = "application/json" }, "[" .. table.concat(items, ",") .. "]"
     end
 
     if path == "/api/messages" then
-        return 405, "text/plain", "methode non autorisee"
+        return 405, { ["Content-Type"] = "text/plain" }, "methode non autorisee"
     end
 
-    return 404, "text/plain", "inconnu"
+    return 404, { ["Content-Type"] = "text/plain" }, "inconnu"
 end
