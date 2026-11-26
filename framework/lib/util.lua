@@ -17,33 +17,6 @@ function util.parse_form(s)
     return form
 end
 
-function util.json_string(s)
-    s = s:gsub('[%c"\\]', function(c)
-        if c == '"' then return '\\"' end
-        if c == '\\' then return '\\\\' end
-        if c == '\n' then return '\\n' end
-        return string.format("\\u%04x", c:byte())
-    end)
-    return '"' .. s .. '"'
-end
-
--- Raccourcis pour les réponses : return util.text(404, "inconnu")
--- extra (facultatif) : en-têtes supplémentaires, ex. { ["Set-Cookie"] = "..." }
--- Renvoient un objet réponse (framework/lib/http.lua) que le routeur sait envoyer.
-local function response(status, content_type, body, extra)
-    local headers = { ["Content-Type"] = content_type }
-    for k, v in pairs(extra or {}) do headers[k] = v end
-    return require("lib.http").response(status, body, headers)
-end
-
-function util.text(status, body, extra)
-    return response(status, "text/plain; charset=utf-8", body, extra)
-end
-
-function util.json(status, body, extra)
-    return response(status, "application/json", body, extra)
-end
-
 -- "a=1; session=abc" -> { a = "1", session = "abc" }
 function util.parse_cookies(header)
     local cookies = {}

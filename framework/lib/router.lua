@@ -12,7 +12,7 @@
 --   return body                       -> 200
 --   return status, body
 --   return status, body, headers
---   return http.response(...) / http.redirect(...) / util.text(...) / util.json(...)
+--   return http.response(...) / http.redirect(...) / http.text(...) / http.json(...)
 -- Un body table est encodé en JSON, une chaîne est envoyée en texte, nil = corps vide.
 -- http.fail(status, message) interrompt la route depuis n'importe où.
 local http = require("lib.http")
