@@ -4,6 +4,7 @@
 #include<strings.h>
 #include<unistd.h>
 #include<errno.h>
+#include<ctype.h>
 #include<sys/socket.h>
 
 #include "http.h"
@@ -121,6 +122,29 @@ void send_busy(int client){
 	send(client, response, len, MSG_DONTWAIT);
 }
 
+// Décode les %XX d'un chemin, sur place : "/mon%20fichier.txt" -> "/mon fichier.txt".
+// Le résultat est toujours plus court que l'entrée, donc pas de dépassement possible.
+// Contrairement aux formulaires, '+' reste un '+' : dans un chemin, c'est un caractère normal.
+// -1 si un % n'est pas suivi de deux chiffres hexadécimaux, ou si le résultat contient un
+// octet nul (%00) : stat() et open() s'arrêteraient au premier \0 et "/page.html%00.jpg"
+// servirait page.html.
+static int url_decode(char *s){
+	char *out = s;
+	for (const char *in = s; *in != '\0'; out++){
+		if (*in != '%'){
+			*out = *in++;
+			continue;
+		}
+		if (!isxdigit((unsigned char)in[1]) || !isxdigit((unsigned char)in[2])) return -1;
+		char hex[3] = { in[1], in[2], '\0' };
+		*out = (char)strtol(hex, NULL, 16);
+		if (*out == '\0') return -1;
+		in += 3;
+	}
+	*out = '\0';
+	return 0;
+}
+
 void handle_client(int client, const char *ip){
 	// Lit jusqu'à la fin des en-têtes (ligne vide), qui peut arriver en plusieurs morceaux
 	static char *request = NULL;
@@ -193,5 +217,16 @@ void handle_client(int client, const char *ip){
 		return;
 	}
 
+	// Fichiers statiques : on décode les %XX, puis on revérifie les « .. » sur le chemin
+	// décodé, sinon /%2e%2e/ passerait le contrôle du dessus avant de devenir /../
+	// (les routes /api/ ne sont pas décodées ici : le routeur Lua décode ses paramètres)
+	if (url_decode(path) < 0){
+		send_error(client, 400, "Bad Request");
+		return;
+	}
+	if (strstr(path, "..") != NULL){
+		send_404(client);
+		return;
+	}
 	serve_static(client, path);
 }
