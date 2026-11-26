@@ -172,18 +172,13 @@ int main(int argc, char **argv){
 			sigprocmask(SIG_UNBLOCK, &chld, NULL);
 			close(server);
 
-			// Un client qui n'envoie rien (ou ne lit rien) pendant cfg.timeout secondes est abandonné
+			// Un client qui ne lit rien pendant cfg.timeout secondes est abandonné (le délai de
+			// lecture est réglé par handle_connection, plus court entre deux requêtes)
 			struct timeval tv = { .tv_sec = cfg.timeout, .tv_usec = 0 };
-			setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 			setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
-			struct timespec debut, fin;
-			clock_gettime(CLOCK_MONOTONIC, &debut);
-			handle_client(client, ip);
+			handle_connection(client, ip);
 			close(client);
-			clock_gettime(CLOCK_MONOTONIC, &fin);
-			log_request(ip, journal.method, journal.path, journal.status,
-			            (fin.tv_sec - debut.tv_sec) * 1e3 + (fin.tv_nsec - debut.tv_nsec) / 1e6);
 			exit(0);
 		}
 

@@ -131,6 +131,41 @@ done
 expect "6e compte depuis la même IP"    429 -H 'X-Forwarded-For: 198.51.100.20' -d 'username=spam6&password=motdepasse1' "$URL/api/register"
 expect "autre IP non bloquée"           201 -H 'X-Forwarded-For: 198.51.100.21' -d 'username=autre&password=motdepasse1' "$URL/api/register"
 
+echo "== keep-alive (plusieurs requêtes par connexion)"
+# num_connects : 1 si curl a ouvert une connexion pour cette requête, 0 s'il a réutilisé la précédente
+CONNEXIONS=$(curl -s -o /dev/null -o /dev/null -w '%{num_connects}' "$URL/" "$URL/css/commun.css")
+[ "$CONNEXIONS" = "10" ] && ok "2e requête sur la même connexion" || fail "connexion non réutilisée (num_connects : $CONNEXIONS)"
+CONNEXIONS=$(curl -s -o /dev/null -o /dev/null -w '%{num_connects}' -H 'Connection: close' "$URL/" "$URL/css/commun.css")
+[ "$CONNEXIONS" = "11" ] && ok "Connection: close respecté" || fail "Connection: close ignoré (num_connects : $CONNEXIONS)"
+CONNEXIONS=$(curl -s --http1.0 -o /dev/null -o /dev/null -w '%{num_connects}' "$URL/" "$URL/css/commun.css")
+[ "$CONNEXIONS" = "11" ] && ok "HTTP/1.0 : une connexion par requête" || fail "HTTP/1.0 gardé ouvert (num_connects : $CONNEXIONS)"
+header "réponse HTTP/1.1 : keep-alive"   "Connection: keep-alive" "$URL/"
+header "réponse HTTP/1.0 : close"       "Connection: close" --http1.0 "$URL/"
+header "erreur Lua : keep-alive"        "Connection: keep-alive" "$URL/api/zzz"
+RESULTATS=$(curl -s -o /dev/null -w '%{num_connects} %{http_code};' -b "$JAR" -d 'message=keepalive' "$URL/api/messages" \
+    --next -s -o /dev/null -w '%{num_connects} %{http_code}' "$URL/api/stats")
+[ "$RESULTATS" = "1 201;0 200" ] && ok "corps lu puis requête suivante sur la même connexion" || fail "POST puis GET : $RESULTATS"
+expect "corps en morceaux (chunked) refusé" 501 -H 'Transfer-Encoding: chunked' --data-binary 'x' "$URL/api/messages"
+
+# Pipelining : trois requêtes envoyées d'un coup, sans attendre les réponses
+REPONSES=$(timeout 5 bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT
+printf 'GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /nope HTTP/1.1\r\nHost: x\r\n\r\nGET /css/commun.css HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' >&3
+cat <&3" | grep -a '^HTTP/1.1' | cut -d' ' -f2 | tr -d '\r' | tr '\n' ' ')
+[ "$REPONSES" = "200 404 200 " ] && ok "pipelining : 3 réponses dans l'ordre" || fail "pipelining : réponses « $REPONSES »"
+
+# Limite de requêtes par connexion : la dernière autorisée annonce la fermeture
+N=$((KEEPALIVE_MAX + 5))
+REQUETES=$(for _ in $(seq "$N"); do printf 'GET /nope HTTP/1.1\r\nHost: x\r\n\r\n'; done)
+SERVIES=$(timeout 10 bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT; printf '%s' \"\$1\" >&3; cat <&3" _ "$REQUETES" | grep -ac '^HTTP/1.1')
+[ "$SERVIES" = "$KEEPALIVE_MAX" ] && ok "au plus $KEEPALIVE_MAX requêtes par connexion" || fail "limite keepalive_max : $SERVIES réponses sur $N requêtes"
+
+# Connexion inactive : fermée après keepalive_timeout, pas après le timeout général
+DEBUT=$(date +%s.%N)
+timeout 15 bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT; printf 'GET / HTTP/1.1\r\nHost: x\r\n\r\n' >&3; cat <&3 > /dev/null"
+DUREE=$(echo "$(date +%s.%N) - $DEBUT" | bc)
+if [ "$(echo "$DUREE < $KEEPALIVE_TIMEOUT + 1.5 && $DUREE >= $KEEPALIVE_TIMEOUT - 0.5" | bc)" = 1 ]; then ok "connexion inactive fermée après ${KEEPALIVE_TIMEOUT} s"
+else fail "connexion inactive fermée après ${DUREE} s (keepalive_timeout = ${KEEPALIVE_TIMEOUT})"; fi
+
 echo "== statistiques"
 expect "GET /api/stats"                 200 "$URL/api/stats"
 contains "lignes de C comptées"         "\"lignes_c\":$(cat "$ROOT"/framework/src/*.[ch] | wc -l)"

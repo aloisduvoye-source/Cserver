@@ -48,6 +48,8 @@ PORT=$(get port) || { echo "config.lua invalide" >&2; exit 2; }
 MAX_CLIENTS=$(get max_clients)
 TIMEOUT=$(get timeout)
 MAX_REQUEST=$(get max_request)
+KEEPALIVE_TIMEOUT=$(get keepalive_timeout)
+KEEPALIVE_MAX=$(get keepalive_max)
 URL=http://localhost:$PORT
 
 if ss -ltn | grep -q ":$PORT "; then

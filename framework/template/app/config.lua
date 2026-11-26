@@ -12,6 +12,8 @@ return {
     timeout = 5,                    -- secondes sans activité avant de couper un client
     backlog = 10,                   -- connexions en attente d'être acceptées
     webmedia = "www",               -- dossier des fichiers statiques
+    keepalive_timeout = 2,          -- secondes d'attente de la requête suivante sur une connexion
+    keepalive_max = 100,            -- requêtes servies au plus sur une même connexion
 
     -- Base de données (lu par framework/lib/db.lua)
     db_path = "db/data.db",

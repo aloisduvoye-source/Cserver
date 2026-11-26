@@ -108,7 +108,7 @@ static void push_headers(lua_State *L, const char *headers){
 // Construit la ligne de statut et les en-têtes à partir de la table Lua à l'index idx.
 // Une valeur peut être une chaîne ou une liste de chaînes (plusieurs Set-Cookie).
 static int build_headers(lua_State *L, int idx, int status, size_t body_len, char *out, size_t size, size_t *len){
-	int n = snprintf(out, size, "HTTP/1.0 %d %s\r\n", status, status_text(status));
+	int n = snprintf(out, size, "HTTP/1.1 %d %s\r\n", status, status_text(status));
 	if (n < 0 || (size_t)n >= size) return -1;
 	*len = n;
 
@@ -121,8 +121,9 @@ static int build_headers(lua_State *L, int idx, int status, size_t body_len, cha
 			if (strcasecmp(name, security_headers[i].name) == 0) overridden[i] = 1;
 		}
 
-		if (strcasecmp(name, "Content-Length") == 0){
-			// calculé par le serveur
+		if (strcasecmp(name, "Content-Length") == 0 || strcasecmp(name, "Connection") == 0
+		    || strcasecmp(name, "Keep-Alive") == 0){
+			// gérés par le serveur
 		} else if (lua_type(L, -1) == LUA_TSTRING || lua_type(L, -1) == LUA_TNUMBER){
 			if (append_header(out, size, len, name, lua_tostring(L, -1)) < 0){ lua_pop(L, 2); return -1; }
 		} else if (lua_type(L, -1) == LUA_TTABLE){
@@ -144,7 +145,7 @@ static int build_headers(lua_State *L, int idx, int status, size_t body_len, cha
 		if (!overridden[i] && append_header(out, size, len, security_headers[i].name, security_headers[i].value) < 0) return -1;
 	}
 
-	n = snprintf(out + *len, size - *len, "Content-Length: %zu\r\n\r\n", body_len);
+	n = snprintf(out + *len, size - *len, "%sContent-Length: %zu\r\n\r\n", connection_block, body_len);
 	if (n < 0 || (size_t)n >= size - *len) return -1;
 	*len += n;
 	return 0;

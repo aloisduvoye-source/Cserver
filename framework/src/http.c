@@ -6,6 +6,8 @@
 #include<errno.h>
 #include<ctype.h>
 #include<sys/socket.h>
+#include<sys/time.h>
+#include<time.h>
 
 #include "http.h"
 #include "config.h"
@@ -65,6 +67,8 @@ const char *status_text(int status){
 		case 405: return "Method Not Allowed";
 		case 413: return "Payload Too Large";
 		case 429: return "Too Many Requests";
+		case 501: return "Not Implemented";
+		case 503: return "Service Unavailable";
 		default:  return status < 500 ? "Error" : "Internal Server Error";
 	}
 }
@@ -79,45 +83,70 @@ int append_header(char *out, size_t size, size_t *len, const char *name, const c
 	return 0;
 }
 
+// État de la connexion en cours : chaque processus enfant ne gère qu'une connexion.
+// connection_block est ajouté à toutes les réponses ("Connection: keep-alive" ou "close").
+static int keep_alive = 0;
+char connection_block[96] = "Connection: close\r\n";
+
+static void set_keep_alive(int on){
+	keep_alive = on;
+	if (on){
+		snprintf(connection_block, sizeof(connection_block),
+		         "Connection: keep-alive\r\nKeep-Alive: timeout=%d\r\n", cfg.keepalive_timeout);
+	} else {
+		snprintf(connection_block, sizeof(connection_block), "Connection: close\r\n");
+	}
+}
+
+// Content-Length est indispensable en keep-alive : c'est lui qui dit au client où
+// s'arrête la réponse, puisque la fermeture de la connexion ne le dit plus.
 void send_404(int client){
 	journal.status = 404;
+	const char *body = "<h1>404 btw.</h1>\n";
 	char response[1536];
 	int len = snprintf(response, sizeof(response),
-		"HTTP/1.0 404 not found\r\n"
+		"HTTP/1.1 404 Not Found\r\n"
 		"Content-Type: text/html\r\n"
-		"%s"
+		"Content-Length: %zu\r\n"
+		"%s%s"
 		"\r\n"
-		"<h1>404 btw.</h1>\n",
-		security_block
+		"%s",
+		strlen(body), security_block, connection_block, body
 	);
 	write_all(client, response, len);
 }
 
 void send_error(int client, int status, const char *text){
 	journal.status = status;
+	char body[128];
+	int body_len = snprintf(body, sizeof(body), "%d %s\n", status, text);
 	char response[1536];
 	int len = snprintf(response, sizeof(response),
-		"HTTP/1.0 %d %s\r\n"
+		"HTTP/1.1 %d %s\r\n"
 		"Content-Type: text/plain\r\n"
-		"%s"
+		"Content-Length: %d\r\n"
+		"%s%s"
 		"\r\n"
-		"%d %s\n",
-		status, text, security_block, status, text
+		"%s",
+		status, text, body_len, security_block, connection_block, body
 	);
 	write_all(client, response, len);
 }
 
 // MSG_DONTWAIT : le parent ne doit jamais rester bloqué sur un client.
 void send_busy(int client){
+	const char *body = "503 serveur occupé, réessaie dans un instant\n";
 	char response[1536];
 	int len = snprintf(response, sizeof(response),
-		"HTTP/1.0 503 Service Unavailable\r\n"
+		"HTTP/1.1 503 Service Unavailable\r\n"
 		"Content-Type: text/plain\r\n"
+		"Content-Length: %zu\r\n"
 		"Retry-After: 1\r\n"
+		"Connection: close\r\n"
 		"%s"
 		"\r\n"
-		"503 serveur occupé, réessaie dans un instant\n",
-		security_block
+		"%s",
+		strlen(body), security_block, body
 	);
 	send(client, response, len, MSG_DONTWAIT);
 }
@@ -145,88 +174,187 @@ static int url_decode(char *s){
 	return 0;
 }
 
-void handle_client(int client, const char *ip){
-	// Lit jusqu'à la fin des en-têtes (ligne vide), qui peut arriver en plusieurs morceaux
-	static char *request = NULL;
-	size_t max = (size_t)cfg.max_request;
-	if (request == NULL && (request = malloc(max + 1)) == NULL) return;
-	size_t total = 0;
-	char *headers_end = NULL;
-
-	while (headers_end == NULL){
-		if (total >= max){
-			send_error(client, 413, "Payload Too Large");
-			return;
+// Valeur de l'en-tête name (insensible à la casse) dans le bloc d'en-têtes, ou NULL.
+// *len reçoit la longueur de la valeur (jusqu'à la fin de la ligne).
+static const char *find_header(const char *headers, const char *name, size_t *len){
+	size_t name_len = strlen(name);
+	const char *line = headers;
+	while (line != NULL && *line != '\0'){
+		const char *eol = strstr(line, "\r\n");
+		if (strncasecmp(line, name, name_len) == 0 && line[name_len] == ':'){
+			const char *value = line + name_len + 1;
+			while (*value == ' ' || *value == '\t') value++;
+			*len = eol ? (size_t)(eol - value) : strlen(value);
+			return value;
 		}
-		ssize_t n = read(client, request + total, max - total);
-		if (n <= 0) return;   // client parti ou timeout
-		total += n;
-		request[total] = '\0';
-		headers_end = strstr(request, "\r\n\r\n");
+		line = eol ? eol + 2 : NULL;
+	}
+	return NULL;
+}
+
+// Le mot token apparaît-il dans la valeur (ex. "keep-alive" dans "Keep-Alive, Upgrade") ?
+static int has_token(const char *value, size_t len, const char *token){
+	size_t token_len = strlen(token);
+	for (size_t i = 0; i + token_len <= len; i++){
+		if (strncasecmp(value + i, token, token_len) == 0) return 1;
+	}
+	return 0;
+}
+
+static void set_recv_timeout(int client, int seconds){
+	static int current = -1;
+	if (seconds == current) return;
+	struct timeval tv = { .tv_sec = seconds, .tv_usec = 0 };
+	setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+	current = seconds;
+}
+
+// Traite une requête dont les en-têtes sont complets dans buf (jusqu'à headers_end).
+// Lit le corps s'il manque, répond, et indique dans *consumed la taille de la requête :
+// les octets suivants appartiennent déjà à la requête suivante (pipelining).
+// last : dernière requête autorisée sur cette connexion (keepalive_max).
+// -1 : la connexion doit être fermée sans attendre (erreur, client parti).
+static int process_request(int client, const char *ip, char *buf, size_t *total, size_t max,
+                           char *headers_end, size_t *consumed, int last){
+	set_recv_timeout(client, cfg.timeout);
+
+	char method[8], target[256], version[16];
+	if (sscanf(buf, "%7s %255s %15s", method, target, version) != 3 || strncmp(version, "HTTP/1.", 7) != 0){
+		send_error(client, 400, "Bad Request");
+		return -1;
+	}
+	snprintf(journal.method, sizeof(journal.method), "%s", method);
+
+	// Isole le bloc d'en-têtes : de la fin de la ligne de requête jusqu'à la ligne vide
+	*headers_end = '\0';
+	char *eol = strstr(buf, "\r\n");
+	const char *headers = eol ? eol + 2 : headers_end;
+	char *body = headers_end + 4;
+	size_t header_size = body - buf;
+	size_t value_len;
+
+	// Corps en morceaux (chunked) non géré : on refuse plutôt que de mal le lire
+	if (find_header(headers, "Transfer-Encoding", &value_len) != NULL){
+		send_error(client, 501, "Not Implemented");
+		return -1;
 	}
 
-	char method[8], path[256];
-	if (sscanf(request, "%7s %255s", method, path) != 2) return;
+	size_t content_length = 0;
+	const char *cl = find_header(headers, "Content-Length", &value_len);
+	if (cl != NULL){
+		char *end;
+		content_length = strtoul(cl, &end, 10);
+		if (end == cl){
+			send_error(client, 400, "Bad Request");
+			return -1;
+		}
+	}
+	if (content_length > max - header_size){
+		send_error(client, 413, "Payload Too Large");
+		return -1;
+	}
+
+	// Le corps peut ne pas être arrivé en entier avec les en-têtes. On le lit même pour un
+	// fichier statique : sinon il serait pris pour le début de la requête suivante.
+	while (*total - header_size < content_length){
+		ssize_t n = read(client, buf + *total, header_size + content_length - *total);
+		if (n <= 0) return -1;
+		*total += n;
+	}
+	*consumed = header_size + content_length;
+
+	// HTTP/1.1 : connexion gardée sauf « Connection: close ». HTTP/1.0 : fermée sauf
+	// « Connection: keep-alive ».
+	const char *conn = find_header(headers, "Connection", &value_len);
+	int wanted = strcmp(version, "HTTP/1.1") == 0
+		? !(conn != NULL && has_token(conn, value_len, "close"))
+		: (conn != NULL && has_token(conn, value_len, "keep-alive"));
+	set_keep_alive(wanted && !last);
 
 	// Sépare la query string : "/page?x=1" -> path "/page", query "x=1"
+	char path[256];
+	snprintf(path, sizeof(path), "%s", target);
 	const char *query = "";
 	char *question = strchr(path, '?');
 	if (question != NULL){
 		*question = '\0';
 		query = question + 1;
 	}
-	snprintf(journal.method, sizeof(journal.method), "%s", method);
 	snprintf(journal.path, sizeof(journal.path), "%s", path);
 
 	if (strstr(path, "..") != NULL){
 		send_404(client);
-		return;
+		return 0;
 	}
 
 	if (strncmp(path, "/api/", 5) == 0){
-		// Isole le bloc d'en-têtes : de la fin de la ligne de requête jusqu'à la ligne vide
-		*headers_end = '\0';
-		char *eol = strstr(request, "\r\n");
-		const char *headers = eol ? eol + 2 : headers_end;
-
-		size_t content_length = 0;
-		const char *line = headers;
-		while (line != NULL && *line != '\0'){
-			if (strncasecmp(line, "Content-Length:", 15) == 0){
-				content_length = strtoul(line + 15, NULL, 10);
-			}
-			line = strstr(line, "\r\n");
-			if (line) line += 2;
-		}
-
-		char *body = headers_end + 4;
-		size_t header_size = body - request;
-		if (content_length > max - header_size){
-			send_error(client, 413, "Payload Too Large");
-			return;
-		}
-
-		// Le corps peut ne pas être arrivé en entier avec les en-têtes
-		while (total - header_size < content_length){
-			ssize_t n = read(client, request + total, header_size + content_length - total);
-			if (n <= 0) return;
-			total += n;
-		}
-
 		handle_lua(client, ip, method, path, query, headers, body, content_length);
-		return;
+		return 0;
 	}
 
 	// Fichiers statiques : on décode les %XX, puis on revérifie les « .. » sur le chemin
 	// décodé, sinon /%2e%2e/ passerait le contrôle du dessus avant de devenir /../
 	// (les routes /api/ ne sont pas décodées ici : le routeur Lua décode ses paramètres)
 	if (url_decode(path) < 0){
+		set_keep_alive(0);
 		send_error(client, 400, "Bad Request");
-		return;
+		return -1;
 	}
 	if (strstr(path, "..") != NULL){
 		send_404(client);
-		return;
+		return 0;
 	}
 	serve_static(client, path);
+	return 0;
+}
+
+void handle_connection(int client, const char *ip){
+	static char *buf = NULL;
+	size_t max = (size_t)cfg.max_request;
+	if (buf == NULL && (buf = malloc(max + 1)) == NULL) return;
+	size_t total = 0;   // octets lus et pas encore traités
+	buf[0] = '\0';
+
+	for (int served = 0; served < cfg.keepalive_max; served++){
+		memset(&journal, 0, sizeof(journal));
+		set_keep_alive(0);
+
+		// En-têtes complets (ligne vide), qui peuvent arriver en plusieurs morceaux. Entre
+		// deux requêtes, on n'attend que keepalive_timeout secondes.
+		char *headers_end;
+		while ((headers_end = strstr(buf, "\r\n\r\n")) == NULL){
+			if (total >= max){
+				send_error(client, 413, "Payload Too Large");
+				log_request(ip, "", "", 413, 0);
+				return;
+			}
+			set_recv_timeout(client, (served > 0 && total == 0) ? cfg.keepalive_timeout : cfg.timeout);
+			ssize_t n = read(client, buf + total, max - total);
+			if (n <= 0){
+				// Client parti ou inactif trop longtemps. Entre deux requêtes, c'est la fin
+				// normale d'une connexion keep-alive : rien à journaliser.
+				if (served == 0 || total > 0) log_request(ip, "", "", 0, 0);
+				return;
+			}
+			total += n;
+			buf[total] = '\0';
+		}
+
+		// Durée journalisée : du moment où les en-têtes sont complets à la fin de la réponse
+		struct timespec debut, fin;
+		clock_gettime(CLOCK_MONOTONIC, &debut);
+		size_t consumed = 0;
+		int result = process_request(client, ip, buf, &total, max, headers_end, &consumed,
+		                             served + 1 >= cfg.keepalive_max);
+		clock_gettime(CLOCK_MONOTONIC, &fin);
+		log_request(ip, journal.method, journal.path, journal.status,
+		            (fin.tv_sec - debut.tv_sec) * 1e3 + (fin.tv_nsec - debut.tv_nsec) / 1e6);
+
+		if (result < 0 || !keep_alive) return;
+
+		// Les octets après cette requête sont le début de la suivante : on les ramène devant
+		memmove(buf, buf + consumed, total - consumed);
+		total -= consumed;
+		buf[total] = '\0';
+	}
 }

@@ -11,6 +11,8 @@ struct config {
 	int timeout;          // secondes sans activité avant d'abandonner un client
 	int backlog;          // connexions en attente d'accept()
 	char webmedia[256];   // dossier des fichiers statiques, relatif au dossier de l'application
+	int keepalive_timeout;   // secondes d'attente de la requête suivante sur une connexion
+	int keepalive_max;       // requêtes servies au plus sur une même connexion
 };
 
 extern struct config cfg;

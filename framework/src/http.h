@@ -26,7 +26,12 @@ void send_404(int client);
 void send_error(int client, int status, const char *text);
 void send_busy(int client);
 
-// Lit la requête du client et l'envoie vers Lua (/api/) ou les fichiers statiques
-void handle_client(int client, const char *ip);
+// "Connection: keep-alive\r\nKeep-Alive: ...\r\n" ou "Connection: close\r\n", selon la
+// requête en cours : à ajouter aux en-têtes de chaque réponse
+extern char connection_block[96];
+
+// Traite les requêtes d'une connexion (keep-alive) jusqu'à sa fermeture : chacune est
+// envoyée vers Lua (/api/) ou les fichiers statiques, et journalisée
+void handle_connection(int client, const char *ip);
 
 #endif

@@ -50,12 +50,12 @@ void serve_static(int client, const char *path){
 
 	char header[1536];
 	int lenght = snprintf(header, sizeof(header),
-		"HTTP/1.0 200 OK\r\n"
+		"HTTP/1.1 200 OK\r\n"
 		"Content-Type: %s\r\n"
 		"Content-Length: %ld\r\n"
-		"%s"
+		"%s%s"
 		"\r\n",
-		content_type(filename),(long)info.st_size, security_block
+		content_type(filename),(long)info.st_size, security_block, connection_block
 	);
 	char buffer[4096];
 	ssize_t count;
