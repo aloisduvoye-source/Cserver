@@ -1,0 +1,122 @@
+-- Routeur : choisit la route, prépare req, appelle la route, met en forme la réponse.
+--
+-- Une route est une fonction(req). Avant l'appel, req reçoit :
+--   req.form     champs du formulaire envoyé (corps urlencoded)
+--   req.params   paramètres de la query string (?page=2 -> req.params.page)
+--   req.cookies  cookies envoyés par le navigateur
+--   req:user()           utilisateur connecté { id, username } ou nil
+--   req:require_user()   idem, mais interrompt la route avec une 401 si non connecté
+--
+-- Elle peut renvoyer :
+--   return body                       -> 200
+--   return status, body
+--   return status, body, headers
+--   return http.response(...) / http.redirect(...) / util.text(...) / util.json(...)
+-- Un body table est encodé en JSON, une chaîne est envoyée en texte, nil = corps vide.
+-- http.fail(status, message) interrompt la route depuis n'importe où.
+local http = require("lib.http")
+local json = require("lib.json")
+local util = require("lib.util")
+local db = require("lib.db")
+
+local router = {}
+
+local Request = {}
+Request.__index = Request
+
+function Request:user()
+    if self._user == nil then
+        -- chargé à la demande : les routes publiques ne touchent pas aux sessions
+        self._user = require("lib.auth").current_user(self) or false
+    end
+    return self._user or nil
+end
+
+function Request:require_user()
+    return self:user() or http.fail(401, "connexion requise")
+end
+
+local function prepare(req)
+    local content_type = (req.headers["content-type"] or ""):lower()
+    if content_type == "" or content_type:find("application/x-www-form-urlencoded", 1, true) then
+        req.form = util.parse_form(req.body)
+    else
+        req.form = {}
+    end
+    req.params = util.parse_form(req.query)
+    req.cookies = util.parse_cookies(req.headers["cookie"])
+    return setmetatable(req, Request)
+end
+
+-- Ramène tous les styles de retour au format attendu par le C : status, en-têtes, corps
+local function finish(...)
+    local first = ...
+    local status, body, headers
+
+    if http.is_response(first) then
+        status, body, headers = first.status, first.body, first.headers
+    elseif math.type(first) == "integer" then
+        status, body, headers = ...
+    elseif select("#", ...) == 0 then
+        error("la route n'a rien renvoyé (oubli de return ?)", 0)
+    else
+        status = 200
+        body, headers = ...
+    end
+
+    local out, has_type = {}, false
+    for k, v in pairs(headers or {}) do
+        out[k] = v
+        if k:lower() == "content-type" then has_type = true end
+    end
+
+    if type(body) == "table" then
+        body = json.encode(body)
+        if not has_type then out["Content-Type"] = "application/json" end
+    elseif body ~= nil then
+        body = tostring(body)
+        if not has_type then out["Content-Type"] = "text/plain; charset=utf-8" end
+    end
+    return status, out, body
+end
+
+-- Les erreurs HTTP passent telles quelles ; les vraies erreurs gardent leur traceback
+-- (affichée par le serveur C dans le terminal).
+local function on_error(err)
+    if http.is_error(err) then return err end
+    return debug.traceback(tostring(err), 2)
+end
+
+-- Fusionne plusieurs tables de routes : router.merge(a.routes, b.routes)
+function router.merge(...)
+    local all = {}
+    for _, routes in ipairs({ ... }) do
+        for path, methods in pairs(routes) do
+            if all[path] then error("route déclarée deux fois : " .. path) end
+            all[path] = methods
+        end
+    end
+    return all
+end
+
+-- routes : { ["/api/x"] = { GET = fn, POST = fn }, ... }
+function router.handle(routes, req)
+    local route = routes[req.path]
+    if not route then return finish(404, "inconnu") end
+    local action = route[req.method]
+    if not action then return finish(405, "methode non autorisee") end
+
+    local results = table.pack(xpcall(action, on_error, prepare(req)))
+    db.close()
+
+    if results[1] then
+        return finish(table.unpack(results, 2, results.n))
+    end
+    local err = results[2]
+    if http.is_error(err) then
+        return finish(err.status, err.message)
+    end
+    error(err, 0)
+end
+
+return router

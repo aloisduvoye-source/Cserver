@@ -31,10 +31,11 @@ end
 
 -- Raccourcis pour les réponses : return util.text(404, "inconnu")
 -- extra (facultatif) : en-têtes supplémentaires, ex. { ["Set-Cookie"] = "..." }
+-- Renvoient un objet réponse (lib/http.lua) que le routeur sait envoyer.
 local function response(status, content_type, body, extra)
     local headers = { ["Content-Type"] = content_type }
     for k, v in pairs(extra or {}) do headers[k] = v end
-    return status, headers, body
+    return require("lib.http").response(status, body, headers)
 end
 
 function util.text(status, body, extra)
