@@ -6,6 +6,7 @@
 #include<string.h>
 #include<sys/stat.h>
 #include<fcntl.h>
+#include<signal.h>
 
 char *content_type(char* filename){
 	char *dot =strrchr(filename, '.');
@@ -19,7 +20,70 @@ char *content_type(char* filename){
 	return "text/plain";
 }
 
+void send_404(int client){
+	char* response =
+	"HTTP/1.0 404 not found\r\n"
+	"Content-Type: text/html\r\n"
+	"\r\n"
+	"<h1>404 btw.</h1>\n";
+	write(client, response, strlen(response));
+}
+
+// Traite une requête complète sur le socket client (exécuté dans le processus enfant)
+void handle_client(int client){
+	char request[4096];
+	ssize_t n = read(client, request, sizeof(request)-1);
+	if (n<= 0) return;
+
+	request[n] = '\0';
+	char method[8], path[256];
+	if (sscanf(request, "%7s %255s", method, path) != 2) return;
+
+	printf("%s %s\n", method, path);
+
+	if (strstr(path, "..") != NULL){
+		send_404(client);
+		return;
+	}
+
+	char filename[512];
+	snprintf(
+		filename,
+		sizeof(filename),
+		"www%s",
+		strcmp(path, "/") == 0 ? "/index.html" : path
+	);
+
+	struct stat info;
+	int file = -1;
+
+	if (stat(filename, &info) <0 || !S_ISREG(info.st_mode) || (file = open(filename, O_RDONLY)) < 0){
+		send_404(client);
+		return;
+	}
+
+	char header[256];
+	int lenght = snprintf(header, sizeof(header),
+		"HTTP/1.0 200 OK\r\n"
+		"Content-Type: %s\r\n"
+		"Content-Length: %ld\r\n"
+		"\r\n",
+		content_type(filename),(long)info.st_size
+	);
+	write(client, header, lenght);
+	char buffer[4096];
+	ssize_t count;
+
+	while ((count = read(file, buffer, sizeof(buffer))) >0){
+		write(client, buffer, count);
+	}
+	close(file);
+}
+
 int main(){
+	// Les enfants terminés sont nettoyés automatiquement (pas de zombies)
+	signal(SIGCHLD, SIG_IGN);
+
 	int server = socket(AF_INET, SOCK_STREAM, 0);
 	if (server <0 ){
 		perror("socket");
@@ -55,75 +119,25 @@ int main(){
 		}
 
 		printf("client fd %d\n", client);
+		fflush(stdout); // sinon le buffer de printf serait dupliqué dans l'enfant
 
-		char request[4096];
-		ssize_t n = read(client, request, sizeof(request)-1);
-		if (n<= 0){
+		pid_t pid = fork();
+		if (pid < 0){
+			perror("fork");
 			close(client);
 			continue;
 		}
 
-		request[n] = '\0';
-		char method[8], path[256];
-		if (sscanf(request, "%7s %255s", method, path) != 2){
+		if (pid == 0){
+			// Enfant : traite le client puis quitte
+			close(server);
+			handle_client(client);
 			close(client);
-			continue;
+			exit(0);
 		}
 
-		printf("%s %s\n", method, path);
-
-		if (strstr(path, "..") != NULL){
-			char* response =
-			"HTTP/1.0 404 not found\r\n"
-			"Content-Type: text/html\r\n"
-			"\r\n"
-			"<h1>404 btw.</h1>\n";
-			write(client, response, strlen(response));
-			close(client);
-			continue;
-		}
-
-		char filename[512];
-		snprintf(
-			filename,
-			sizeof(filename),
-			"www%s",
-			strcmp(path, "/") == 0 ? "/index.html" : path
-		);
-
-		struct stat info;
-		int file = -1;
-
-		if (stat(filename, &info) <0 || !S_ISREG(info.st_mode) || (file = open(filename, O_RDONLY)) < 0){
-			char* response =
-			"HTTP/1.0 404 not found\r\n"
-			"Content-Type: text/html\r\n"
-			"\r\n"
-			"<h1>404 btw.</h1>\n";
-			write(client, response, strlen(response));
-			close(client);
-			continue;
-		}
-
-		char header[256];
-		int lenght = snprintf(header, sizeof(header),
-			"HTTP/1.0 200 OK\r\n"
-			"Content-Type: %s\r\n"
-			"Content-Length: %ld\r\n"
-			"\r\n",
-			content_type(filename),(long)info.st_size
-		);
-		write(client, header, lenght);
-		char buffer[4096];
-		ssize_t count;
-
-		while ((count = read(file, buffer, sizeof(buffer))) >0){
-			write(client, buffer, count);
-
-		}
-		close(file);
+		// Parent : l'enfant a sa propre copie du socket, on retourne à accept
 		close(client);
-
 	}
 
 	return 0;
