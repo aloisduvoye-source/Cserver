@@ -20,6 +20,9 @@
 #include<lualib.h>
 
 #define PORT 8080           // port d'écoute du serveur
+// Adresse d'écoute. 127.0.0.1 : seule cette machine (et donc Caddy) peut joindre le
+// serveur, impossible de contourner HTTPS. "0.0.0.0" pour accepter les autres machines.
+#define BIND_ADDRESS "127.0.0.1"
 #define MAX_CLIENTS 100     // processus enfants simultanés, au-delà on répond 503
 #define MAX_REQUEST 65536   // en-têtes + corps, au-delà on refuse
 #define WEBMEDIA "www"      // dossier des fichiers statiques, relatif au dossier de l'application
@@ -470,8 +473,11 @@ int main(int argc, char **argv){
 	struct sockaddr_in address;
 	memset(&address, 0, sizeof(address));
 	address.sin_family = AF_INET;
-	address.sin_addr.s_addr = INADDR_ANY;
 	address.sin_port = htons(PORT);
+	if (inet_pton(AF_INET, BIND_ADDRESS, &address.sin_addr) != 1){
+		fprintf(stderr, "adresse d'écoute invalide : %s\n", BIND_ADDRESS);
+		exit(1);
+	}
 
 	int yes = 1;
 	setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
@@ -486,7 +492,7 @@ int main(int argc, char **argv){
 		exit(1);
 	}
 
-	printf("listening on %d\n", PORT);
+	printf("listening on %s:%d\n", BIND_ADDRESS, PORT);
 	while (1){
 
 		struct sockaddr_in client_addr;
