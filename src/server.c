@@ -17,6 +17,7 @@
 #include<lauxlib.h>
 #include<lualib.h>
 
+#define PORT 8080           // port d'écoute du serveur
 #define MAX_REQUEST 65536   // en-têtes + corps, au-delà on refuse
 #define WEBMEDIA "www"      // dossier des fichiers statiques, relatif au dossier de l'application
 #define DEFAULT_APP "app"   // dossier de l'application si aucun n'est donné : ./server [dossier]
@@ -407,7 +408,7 @@ int main(int argc, char **argv){
 	memset(&address, 0, sizeof(address));
 	address.sin_family = AF_INET;
 	address.sin_addr.s_addr = INADDR_ANY;
-	address.sin_port = htons(8080);
+	address.sin_port = htons(PORT);
 
 	int yes = 1;
 	setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
@@ -422,7 +423,7 @@ int main(int argc, char **argv){
 		exit(1);
 	}
 
-	printf("listening on 8080\n");
+	printf("listening on %d\n", PORT);
 	while (1){
 
 		struct sockaddr_in client_addr;
