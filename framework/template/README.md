@@ -1,0 +1,34 @@
+# Nouveau projet
+
+Site construit sur le framework Cserver : un serveur HTTP en C qui sert `app/www/` et délègue les routes `/api/` à Lua.
+
+## Organisation
+
+```
+framework/       serveur C, framework Lua, modèle de projet (ne pas modifier ici, de préférence)
+app/             le site
+  app.lua        liste des modules de routes
+  config.lua     réglages (port, adresse, limites, base, sessions...)
+  routes/        une fonction par route ; exemple : routes/hello.lua
+  www/           fichiers statiques
+  db/schema.sql  tables du site (comptes et sessions sont fournis par le framework)
+tests/run.sh     tests de bout en bout
+```
+
+## Commandes
+
+```sh
+make          # compile le serveur
+make run      # lance le site : http://localhost:8080
+make test     # tests sur une copie du site, sur le port 18080
+make free     # arrête le serveur qui occupe le port configuré
+make new DIR=~/autreProjet   # crée un autre projet à partir de celui-ci
+```
+
+## Dépendances
+
+```sh
+sudo apt install build-essential liblua5.4-dev luarocks libsqlite3-dev libargon2-dev
+sudo luarocks --lua-version 5.4 install lsqlite3
+sudo luarocks --lua-version 5.4 install argon2
+```

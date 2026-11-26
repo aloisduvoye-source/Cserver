@@ -1,99 +1,8 @@
 #!/bin/bash
-# Tests de bout en bout : lance le serveur sur une COPIE du projet, avec une base
-# neuve, dans un dossier temporaire. La vraie base n'est jamais touchée.
-#   tests/run.sh            (ou : make test)
-#   APP=autre tests/run.sh  pour tester un autre dossier d'application
-set -u
-
+# Tests de bout en bout de l'application (make test).
+# Mécanique (copie, port de test, expect, contains, mime, finish) : framework/test/harness.sh
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-SERVER=${SERVER:-$ROOT/server}
-TEST_PORT=${TEST_PORT:-18080}   # différent du port habituel : ton serveur peut rester lancé
-
-if [ ! -x "$SERVER" ]; then
-    echo "binaire introuvable : $SERVER (lance make)" >&2
-    exit 2
-fi
-
-TMP=$(mktemp -d)
-PID=""
-cleanup() {
-    if [ -n "$PID" ]; then kill "$PID" 2>/dev/null; wait "$PID" 2>/dev/null; fi
-    if [ -n "$TMP" ] && [ -d "$TMP" ]; then rm -rf -- "$TMP"; fi
-}
-trap cleanup EXIT
-
-# Copie de l'application, sans la base (framework/ est lu à côté du binaire)
-APP=${APP:-app}
-cp -r "$ROOT/$APP" "$TMP/app"
-rm -f "$TMP"/app/db/*.db*
-
-# Port de test dans la config de la copie (créée ou complétée si besoin)
-CONF=$TMP/app/config.lua
-if [ ! -f "$CONF" ]; then
-    echo "return { port = $TEST_PORT }" > "$CONF"
-elif grep -qE '^[[:space:]]*port[[:space:]]*=' "$CONF"; then
-    sed -i -E "s/^([[:space:]]*port[[:space:]]*=[[:space:]]*)[0-9]+/\1$TEST_PORT/" "$CONF"
-else
-    sed -i -E "0,/return[[:space:]]*\{/s//return { port = $TEST_PORT,/" "$CONF"
-fi
-
-# Valeurs réellement utilisées par le serveur (config + valeurs par défaut)
-get() { "$SERVER" --get "$1" "$TMP/app"; }
-PORT=$(get port) || { echo "config.lua invalide" >&2; exit 2; }
-MAX_CLIENTS=$(get max_clients)
-TIMEOUT=$(get timeout)
-MAX_REQUEST=$(get max_request)
-URL=http://localhost:$PORT
-
-if ss -ltn | grep -q ":$PORT "; then
-    echo "le port de test $PORT est occupé (TEST_PORT=... pour en choisir un autre)" >&2
-    exit 2
-fi
-
-"$SERVER" "$TMP/app" > "$TMP/server.log" 2>&1 &
-PID=$!
-
-for _ in $(seq 50); do
-    ss -ltn | grep -q ":$PORT " && break
-    sleep 0.1
-done
-OWNER=$(ss -ltnp | grep ":$PORT " | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)
-if [ "$OWNER" != "$PID" ]; then
-    echo "le port $PORT n'est pas tenu par le serveur de test, arrêt" >&2
-    cat "$TMP/server.log" >&2
-    exit 2
-fi
-
-PASS=0
-FAIL=0
-BODY=$TMP/body
-JAR=$TMP/cookies
-
-ok()   { PASS=$((PASS + 1)); printf '  ok     %s\n' "$1"; }
-fail() { FAIL=$((FAIL + 1)); printf '  ÉCHEC  %s\n' "$1"; }
-
-# expect "description" CODE [arguments curl...]
-expect() {
-    local desc=$1 expected=$2
-    shift 2
-    local got
-    got=$(curl -s -o "$BODY" -w '%{http_code}' --max-time 10 "$@")
-    if [ "$got" = "$expected" ]; then ok "$desc"
-    else fail "$desc : attendu $expected, reçu $got — $(head -c 200 "$BODY")"; fi
-}
-
-# contains "description" "texte" : vérifie le corps de la dernière réponse
-contains() {
-    if grep -qF -- "$2" "$BODY"; then ok "$1"
-    else fail "$1 : « $2 » absent de — $(head -c 200 "$BODY")"; fi
-}
-
-# mime "description" "type attendu" URL
-mime() {
-    local got
-    got=$(curl -s -o /dev/null -w '%{content_type}' --max-time 10 "$3")
-    if [ "$got" = "$2" ]; then ok "$1"; else fail "$1 : type attendu $2, reçu $got"; fi
-}
+. "$ROOT/framework/test/harness.sh"
 
 echo "== fichiers statiques"
 expect "page d'accueil"                 200 "$URL/"
@@ -194,14 +103,4 @@ expect "places libérées après timeout"  200 "$URL/"
 kill "${IDLE[@]}" 2>/dev/null
 wait "${IDLE[@]}" 2>/dev/null
 
-echo "== journal du serveur"
-if grep -q 'handle()\|init()\|app.lua:' "$TMP/server.log"; then
-    fail "erreurs Lua dans le journal :"
-    grep -A5 'handle()\|init()\|app.lua:' "$TMP/server.log" | sed 's/^/         /'
-else
-    ok "aucune erreur Lua"
-fi
-
-echo
-echo "$PASS réussis, $FAIL échoués"
-[ "$FAIL" = 0 ]
+finish

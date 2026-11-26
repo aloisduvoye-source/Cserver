@@ -8,6 +8,7 @@ APP    ?= app
 # make run    : compile puis lance le serveur sur $(APP) (make run APP=autre_dossier)
 # make test   : compile puis lance les tests (sur un port à part, ton serveur peut tourner)
 # make free   : arrête le serveur qui occupe le port de $(APP)/config.lua
+# make new DIR=~/nouveauProjet : crée un projet (framework + application minimale)
 # make clean  : supprime le binaire
 
 server: framework/src/server.c
@@ -31,7 +32,10 @@ free: server
 	fi; \
 	kill $$pid && echo "serveur arrêté (pid $$pid, port $$port)"
 
+new:
+	@framework/new.sh "$(DIR)"
+
 clean:
 	rm -f server
 
-.PHONY: run test free clean
+.PHONY: run test free new clean

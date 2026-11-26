@@ -8,6 +8,10 @@ Un petit serveur HTTP écrit en C qui sert les fichiers de `www/` et délègue l
 framework/       réutilisable d'un projet à l'autre
   src/server.c   moteur C : sockets, fork, timeouts, fichiers statiques, appel de Lua
   lib/           framework Lua : routeur, db, auth, config, json, check, http, util
+  lib/schema/    tables du framework (comptes, sessions), créées au démarrage
+  test/          mécanique des tests de bout en bout (harness.sh)
+  template/      application minimale utilisée par make new
+  new.sh         crée un nouveau projet (make new)
 app/             l'application (un autre projet = un autre dossier comme celui-ci)
   app.lua        init() au démarrage, handle(req) pour chaque requête /api/
   routes/        une fonction par route
@@ -37,6 +41,7 @@ make          # compile le serveur
 make run      # compile puis lance app/ : http://localhost:8080 (make run APP=autre)
 make test     # tests de bout en bout sur une copie du projet, sur le port 18080
 make free     # arrête le serveur qui occupe le port configuré
+make new DIR=~/nouveauProjet   # nouveau projet : framework + application minimale
 ```
 
 ## Configuration

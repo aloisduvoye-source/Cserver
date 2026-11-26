@@ -1,0 +1,8 @@
+-- Schéma de l'application, exécuté une fois au démarrage du serveur, après les tables du
+-- framework (comptes, sessions : voir framework/lib/schema/).
+-- Chaque instruction doit pouvoir être rejouée sans effet : IF NOT EXISTS.
+--
+-- CREATE TABLE IF NOT EXISTS exemple (
+--     id   INTEGER PRIMARY KEY AUTOINCREMENT,
+--     nom  TEXT NOT NULL
+-- );
