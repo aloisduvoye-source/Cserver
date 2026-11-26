@@ -22,5 +22,7 @@ return {
     session_duration = 7 * 24 * 3600,
     login_max_failures = 10,
     login_failure_window = 15 * 60,
+    register_max_per_ip = 5,        -- comptes créés par IP...
+    register_window = 3600,         -- ...sur cette durée en secondes
     cookie_secure = true,
 }

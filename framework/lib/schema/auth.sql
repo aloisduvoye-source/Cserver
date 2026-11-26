@@ -20,3 +20,10 @@ CREATE TABLE IF NOT EXISTS login_failures (
     time INTEGER NOT NULL             -- timestamp Unix
 );
 CREATE INDEX IF NOT EXISTS login_failures_ip ON login_failures(ip, time);
+
+-- Inscriptions récentes, pour limiter la création de comptes par IP
+CREATE TABLE IF NOT EXISTS registrations (
+    ip   TEXT NOT NULL,
+    time INTEGER NOT NULL             -- timestamp Unix
+);
+CREATE INDEX IF NOT EXISTS registrations_ip ON registrations(ip, time);

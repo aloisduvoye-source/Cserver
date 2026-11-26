@@ -9,6 +9,8 @@ local defaults = {
     session_duration = 7 * 24 * 3600,     -- secondes
     login_max_failures = 10,              -- échecs de connexion autorisés par IP...
     login_failure_window = 15 * 60,       -- ...sur cette durée en secondes
+    register_max_per_ip = 5,              -- comptes créés par IP...
+    register_window = 3600,               -- ...sur cette durée en secondes
     -- Avec Secure, le navigateur n'envoie le cookie qu'en HTTPS (et sur http://localhost) :
     -- false seulement pour tester en HTTP depuis une autre machine
     cookie_secure = true,

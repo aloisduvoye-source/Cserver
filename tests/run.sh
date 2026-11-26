@@ -107,6 +107,13 @@ done
 expect "11e essai bloqué"               429 -H 'X-Forwarded-For: 198.51.100.7' -d 'username=alice&password=motdepasse1' "$URL/api/login"
 expect "autre IP non bloquée"           200 -H 'X-Forwarded-For: 198.51.100.8' -d 'username=alice&password=motdepasse1' "$URL/api/login"
 
+echo "== limitation des inscriptions (IP fictive via X-Forwarded-For)"
+for i in $(seq 5); do
+    curl -s -o /dev/null -H 'X-Forwarded-For: 198.51.100.20' -d "username=spam$i&password=motdepasse1" "$URL/api/register"
+done
+expect "6e compte depuis la même IP"    429 -H 'X-Forwarded-For: 198.51.100.20' -d 'username=spam6&password=motdepasse1' "$URL/api/register"
+expect "autre IP non bloquée"           201 -H 'X-Forwarded-For: 198.51.100.21' -d 'username=autre&password=motdepasse1' "$URL/api/register"
+
 echo "== plafond de clients simultanés ($MAX_CLIENTS connexions muettes, ~$((TIMEOUT + 1)) s)"
 IDLE=()
 for _ in $(seq "$MAX_CLIENTS"); do

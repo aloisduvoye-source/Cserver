@@ -93,6 +93,18 @@ function auth.too_many_failures(ip)
     return row.n >= config.login_max_failures
 end
 
+function auth.too_many_registrations(ip)
+    local row = db.query_one("SELECT count(*) AS n FROM registrations WHERE ip = ? AND time > ?",
+                             ip, os.time() - config.register_window)
+    return row.n >= config.register_max_per_ip
+end
+
+function auth.record_registration(ip)
+    local now = os.time()
+    db.exec("DELETE FROM registrations WHERE time <= ?", now - config.register_window)
+    db.exec("INSERT INTO registrations(ip, time) VALUES (?, ?)", ip, now)
+end
+
 function auth.record_failure(ip)
     local now = os.time()
     db.exec("DELETE FROM login_failures WHERE time <= ?", now - config.login_failure_window)

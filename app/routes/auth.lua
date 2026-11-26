@@ -15,6 +15,11 @@ local BAD_CREDENTIALS = "nom d'utilisateur ou mot de passe incorrect"
 
 -- POST /api/register : username, password -> crée le compte et connecte
 function account.register(req)
+    local ip = util.client_ip(req)
+    if auth.too_many_registrations(ip) then
+        http.fail(429, "trop de comptes créés depuis cette adresse, réessaie plus tard")
+    end
+
     local username = check.match(req.form.username, "username", "^[%w_%-]+$", USERNAME_RULE)
     if #username < USERNAME_MIN or #username > USERNAME_MAX then http.fail(400, USERNAME_RULE) end
     local password = check.text(req.form.password, "mot de passe", PASSWORD_MIN, PASSWORD_MAX)
@@ -22,6 +27,7 @@ function account.register(req)
     local created, user_id = db.try_exec("INSERT INTO users(username, password_hash) VALUES (?, ?)",
                                          username, auth.hash_password(password))
     if not created then http.fail(409, "nom d'utilisateur déjà pris") end
+    auth.record_registration(ip)
 
     return 201, { username = username }, { ["Set-Cookie"] = auth.create_session(user_id) }
 end
