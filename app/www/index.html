@@ -1,17 +1,165 @@
 <!DOCTYPE html>
-<html lang="ne">
+<html lang="fr">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cserver</title>
+    <meta name="description" content="Cserver : un serveur web écrit en C, piloté par Lua et SQLite.">
+    <title>Cserver — un serveur web écrit en C</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/accueil.css">
 </head>
 <body>
-    <h1>hello btw</h1>
-        <p>This page is being served by a C program, without npm.</p>
-        <p><img src="/img/btw.jpeg" alt="btw" width="64" height="64"></p>
-        <p><a href="/about.html">about</a> - <a href="/livre.html">livre d'or</a> - <a href="/compte.html">compte</a> - <a href="/nope"> Error 404</a></p>
-    <script src="/js/index.js"></script>
+    <header class="barre">
+        <nav class="barre-contenu">
+            <a class="logo" href="/"><span class="logo-signe">C</span>server</a>
+            <div class="liens">
+                <a href="#trajet">Fonctionnement</a>
+                <a href="#fonctionnalites">Fonctionnalités</a>
+                <a href="#direct">En direct</a>
+                <a href="/livre.html">Livre d'or</a>
+                <a id="lien-compte" class="pilule" href="/connexion.html">Connexion</a>
+                <button id="theme" class="bouton-theme" type="button" aria-label="Changer de thème">◐</button>
+            </div>
+        </nav>
+    </header>
+
+    <main>
+        <section class="hero">
+            <div class="hero-texte">
+                <p class="surtitre">Fait main, sans npm</p>
+                <h1>Un serveur web écrit en&nbsp;<span class="degrade">C</span>,<br>piloté par&nbsp;<span class="degrade">Lua</span>.</h1>
+                <p class="chapo">
+                    Cette page vous est servie par un petit programme C qui ouvre ses propres sockets,
+                    crée un processus par visiteur et confie la logique du site à des scripts Lua
+                    adossés à SQLite.
+                </p>
+                <div class="actions">
+                    <a class="bouton principal" href="#trajet">Voir une requête en direct</a>
+                    <a class="bouton secondaire" href="/livre.html">Signer le livre d'or</a>
+                </div>
+            </div>
+
+            <div class="terminal reveler" aria-hidden="true">
+                <div class="terminal-barre"><span></span><span></span><span></span><em>~/Cserver</em></div>
+                <pre id="terminal-texte"></pre>
+            </div>
+        </section>
+
+        <section class="chiffres reveler">
+            <div class="chiffre"><strong data-compteur="692">0</strong><span>lignes de C</span></div>
+            <div class="chiffre"><strong data-compteur="8">0</strong><span>modules Lua</span></div>
+            <div class="chiffre"><strong data-compteur="102">0</strong><span>tests de bout en bout</span></div>
+            <div class="chiffre"><strong data-compteur="0">0</strong><span>dépendance npm</span></div>
+        </section>
+
+        <section id="trajet" class="section">
+            <div class="titre-section reveler">
+                <p class="surtitre">Fonctionnement</p>
+                <h2>Le trajet d'une requête</h2>
+                <p>Appuyez sur le bouton : la page envoie une vraie requête à <code>/api/messages</code> et suit son parcours.</p>
+            </div>
+
+            <ol class="etapes reveler" id="etapes">
+                <li><span class="etape-num">1</span><strong>Navigateur</strong><small>envoie GET /api/messages</small></li>
+                <li><span class="etape-num">2</span><strong>accept()</strong><small>le noyau remet la connexion</small></li>
+                <li><span class="etape-num">3</span><strong>fork()</strong><small>un processus pour ce visiteur</small></li>
+                <li><span class="etape-num">4</span><strong>handle(req)</strong><small>le routeur Lua choisit la route</small></li>
+                <li><span class="etape-num">5</span><strong>SQLite</strong><small>requête préparée</small></li>
+                <li><span class="etape-num">6</span><strong>Réponse</strong><small>JSON + en-têtes de sécurité</small></li>
+            </ol>
+
+            <div class="trajet-commande reveler">
+                <button id="envoyer" class="bouton principal" type="button">Envoyer une requête</button>
+                <p id="trajet-resultat" class="trajet-resultat">En attente…</p>
+            </div>
+        </section>
+
+        <section id="fonctionnalites" class="section">
+            <div class="titre-section reveler">
+                <p class="surtitre">Fonctionnalités</p>
+                <h2>Petit, mais sérieux</h2>
+            </div>
+
+            <div class="grille">
+                <article class="carte reveler">
+                    <div class="carte-icone"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg></div>
+                    <h3>Un processus par visiteur</h3>
+                    <p>Chaque connexion est servie par un <code>fork()</code> isolé, avec un délai d'inactivité, un plafond de clients simultanés et des envois complets garantis.</p>
+                </article>
+                <article class="carte reveler">
+                    <div class="carte-icone"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></div>
+                    <h3>Framework Lua</h3>
+                    <p>Routeur avec paramètres (<code>/api/messages/:id</code>), validation des champs, JSON automatique et requêtes SQL en une ligne.</p>
+                </article>
+                <article class="carte reveler">
+                    <div class="carte-icone"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.5"/><path d="M4.5 5.5v13c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5v-13"/><path d="M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5"/></svg></div>
+                    <h3>SQLite</h3>
+                    <p>Une base dans un seul fichier, des requêtes préparées partout, des transactions et des clés étrangères actives.</p>
+                </article>
+                <article class="carte reveler">
+                    <div class="carte-icone"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="11" width="15" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/><path d="M12 15v2"/></svg></div>
+                    <h3>Comptes sécurisés</h3>
+                    <p>Mots de passe hachés en Argon2id, sessions en cookie <code>HttpOnly</code>, essais de connexion et inscriptions limités par adresse.</p>
+                </article>
+                <article class="carte reveler">
+                    <div class="carte-icone"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
+                    <h3>Défenses web</h3>
+                    <p>Politique de sécurité du contenu stricte, protection contre le CSRF et le clickjacking, et refus des chemins qui sortent du site.</p>
+                </article>
+                <article class="carte reveler">
+                    <div class="carte-icone"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/></svg></div>
+                    <h3>Prêt à réutiliser</h3>
+                    <p>Toute la configuration dans <code>config.lua</code>, <code>make test</code> sur une copie isolée, et <code>make new</code> pour démarrer un autre site.</p>
+                </article>
+            </div>
+        </section>
+
+        <section class="section code-section">
+            <div class="titre-section reveler">
+                <p class="surtitre">Écrire une route</p>
+                <h2>Cinq lignes pour poster un message</h2>
+                <p>La connexion, la validation et l'encodage sont pris en charge par le framework.</p>
+            </div>
+            <pre class="code reveler"><code><span class="c-mot">function</span> messages.<span class="c-fn">create</span>(req)
+    <span class="c-mot">local</span> user = req:<span class="c-fn">require_user</span>()                     <span class="c-com">-- 401 si non connecté</span>
+    <span class="c-mot">local</span> text = check.<span class="c-fn">text</span>(req.form.message, <span class="c-txt">"message"</span>, <span class="c-num">1</span>, <span class="c-num">2000</span>)
+    db.<span class="c-fn">exec</span>(<span class="c-txt">"INSERT INTO messages(nom, texte) VALUES (?, ?)"</span>, user.username, text)
+    <span class="c-mot">return</span> <span class="c-num">201</span>, <span class="c-txt">"ok"</span>
+<span class="c-mot">end</span></code></pre>
+        </section>
+
+        <section id="direct" class="section">
+            <div class="titre-section reveler">
+                <p class="surtitre">En direct</p>
+                <h2>Ce que le serveur dit en ce moment</h2>
+            </div>
+
+            <div class="grille direct">
+                <article class="carte reveler">
+                    <h3>Votre session</h3>
+                    <p id="direct-session" class="direct-valeur">…</p>
+                    <p id="direct-session-detail" class="discret"></p>
+                </article>
+                <article class="carte reveler">
+                    <h3>Livre d'or</h3>
+                    <p class="direct-valeur"><span id="direct-total">…</span> <span class="discret">messages</span></p>
+                    <ul id="direct-messages" class="derniers"></ul>
+                </article>
+                <article class="carte reveler">
+                    <h3>En-têtes de sécurité reçus</h3>
+                    <ul id="direct-entetes" class="entetes"></ul>
+                </article>
+            </div>
+        </section>
+    </main>
+
+    <footer class="pied">
+        <div class="pied-contenu">
+            <img src="/img/btw.jpeg" alt="" width="40" height="40">
+            <p>Servi par Cserver · <a href="/about.html">à propos</a> · <a href="/compte.html">compte</a> · <a href="/nope">une page 404</a></p>
+        </div>
+    </footer>
+
+    <script type="module" src="/js/index.js"></script>
 </body>
 </html>
