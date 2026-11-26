@@ -21,9 +21,20 @@ function messages.create(req)
     return 201, "ok"
 end
 
+function messages.delete(req)
+    local user = req:require_user()
+    local id = check.integer(req.params.id, "id", 1)
+    local message = db.query_one("SELECT nom FROM messages WHERE id = ?", id)
+    if not message then http.fail(404, "Ce message n'existe pas") end
+    if message.nom ~= user.username then http.fail(403, "Ce message n'est pas le tien") end
+    db.exec("DELETE FROM messages WHERE id= ?", id)
+    return 204
+end
+
+
 messages.routes = {
     ["/api/messages"] = { GET = messages.list, POST = messages.create },
-    ["/api/messages/:id"] = { GET = messages.get },
+    ["/api/messages/:id"] = { GET = messages.get, DELETE = messages.delete },
 }
 
 return messages
