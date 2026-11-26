@@ -1,0 +1,296 @@
+/* Thème et éléments communs à toutes les pages (couleurs, barre, boutons, cartes,
+   formulaires, pied de page). Chaque page peut ajouter sa propre feuille. */
+:root {
+    --fond: #0b1020;
+    --fond-2: #111833;
+    --carte: rgba(255, 255, 255, 0.04);
+    --bord: rgba(255, 255, 255, 0.09);
+    --texte: #e8ecf8;
+    --discret: #98a2c3;
+    --accent-1: #38bdf8;
+    --accent-2: #a78bfa;
+    --ok: #34d399;
+    --code-fond: #0a0f1f;
+    --ombre: 0 20px 60px rgba(0, 0, 0, 0.45);
+    --rayon: 16px;
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+    color-scheme: dark;
+}
+
+/* Thème clair : celui du système, sauf si le visiteur a choisi « sombre » avec le bouton */
+@media (prefers-color-scheme: light) {
+    :root:not([data-theme="sombre"]) {
+        --fond: #f6f7fb;
+        --fond-2: #eceffa;
+        --carte: #ffffff;
+        --bord: rgba(15, 23, 42, 0.1);
+        --texte: #141a2e;
+        --discret: #5b6585;
+        --accent-1: #0284c7;
+        --accent-2: #7c3aed;
+        --ok: #059669;
+        --code-fond: #111633;
+        --ombre: 0 20px 50px rgba(20, 30, 70, 0.12);
+        color-scheme: light;
+    }
+}
+
+/* Thème clair choisi avec le bouton */
+:root[data-theme="clair"] {
+    --fond: #f6f7fb;
+    --fond-2: #eceffa;
+    --carte: #ffffff;
+    --bord: rgba(15, 23, 42, 0.1);
+    --texte: #141a2e;
+    --discret: #5b6585;
+    --accent-1: #0284c7;
+    --accent-2: #7c3aed;
+    --ok: #059669;
+    --code-fond: #111633;
+    --ombre: 0 20px 50px rgba(20, 30, 70, 0.12);
+    color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+/* hidden doit toujours cacher, même un élément auquel une classe donne un display */
+[hidden] { display: none !important; }
+
+html { scroll-behavior: smooth; }
+
+body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+    line-height: 1.6;
+    color: var(--texte);
+    background:
+        radial-gradient(900px 500px at 85% -10%, color-mix(in srgb, var(--accent-2) 22%, transparent), transparent 70%),
+        radial-gradient(700px 500px at -10% 20%, color-mix(in srgb, var(--accent-1) 16%, transparent), transparent 70%),
+        var(--fond);
+    background-attachment: fixed;
+    transition: background-color 0.3s, color 0.3s;
+}
+
+a { color: var(--accent-1); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+code {
+    font-family: var(--mono);
+    font-size: 0.9em;
+    padding: 0.1em 0.35em;
+    border-radius: 6px;
+    background: var(--carte);
+    border: 1px solid var(--bord);
+}
+
+.degrade {
+    background: linear-gradient(100deg, var(--accent-1), var(--accent-2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+/* ---------- Barre de navigation ---------- */
+.barre {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    backdrop-filter: blur(14px);
+    background: color-mix(in srgb, var(--fond) 72%, transparent);
+    border-bottom: 1px solid var(--bord);
+}
+
+.barre-contenu {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 0.8rem 1.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.logo {
+    font-weight: 700;
+    font-size: 1.15rem;
+    color: var(--texte);
+    letter-spacing: -0.01em;
+}
+.logo:hover { text-decoration: none; }
+
+.logo-signe {
+    display: inline-grid;
+    place-items: center;
+    width: 1.7em;
+    height: 1.7em;
+    margin-right: 0.15em;
+    border-radius: 8px;
+    color: #fff;
+    background: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+}
+
+.liens {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.liens a { color: var(--discret); font-size: 0.95rem; }
+.liens a:hover { color: var(--texte); text-decoration: none; }
+
+.liens .pilule {
+    color: var(--texte);
+    padding: 0.35rem 0.9rem;
+    border-radius: 999px;
+    border: 1px solid var(--bord);
+    background: var(--carte);
+}
+
+.bouton-theme {
+    font: inherit;
+    font-size: 1.1rem;
+    width: 2.2rem;
+    height: 2.2rem;
+    border-radius: 50%;
+    border: 1px solid var(--bord);
+    background: var(--carte);
+    color: var(--texte);
+    cursor: pointer;
+}
+
+/* ---------- Mise en page ---------- */
+main { max-width: 1120px; margin: 0 auto; padding: 0 1.5rem; }
+
+
+.surtitre {
+    margin: 0 0 0.6rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent-1);
+}
+
+h1 {
+    margin: 0;
+    font-size: clamp(2.3rem, 5vw, 3.6rem);
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+}
+
+.bouton {
+    display: inline-block;
+    font: inherit;
+    font-weight: 600;
+    padding: 0.75rem 1.3rem;
+    border-radius: 12px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.2s, opacity 0.2s;
+}
+.bouton:hover { text-decoration: none; transform: translateY(-2px); }
+.bouton:disabled { opacity: 0.6; cursor: wait; transform: none; }
+
+.bouton.principal {
+    color: #fff;
+    background: linear-gradient(100deg, var(--accent-1), var(--accent-2));
+    box-shadow: 0 10px 30px color-mix(in srgb, var(--accent-2) 35%, transparent);
+}
+
+.bouton.secondaire { color: var(--texte); background: var(--carte); border-color: var(--bord); }
+
+/* ---------- Cartes ---------- */
+.carte {
+    padding: 1.6rem;
+    border-radius: var(--rayon);
+    border: 1px solid var(--bord);
+    background: var(--carte);
+    transition: transform 0.25s, border-color 0.25s;
+}
+.carte:hover { transform: translateY(-4px); border-color: color-mix(in srgb, var(--accent-2) 45%, var(--bord)); }
+.carte h3 { margin: 0 0 0.5rem; font-size: 1.1rem; }
+.carte p { margin: 0; color: var(--discret); }
+
+.discret { color: var(--discret); font-weight: 400; font-size: 0.95rem; }
+
+
+/* ---------- Pied de page ---------- */
+.pied { margin-top: 7rem; border-top: 1px solid var(--bord); }
+.pied-contenu {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 2rem 1.5rem;
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    color: var(--discret);
+    font-size: 0.92rem;
+}
+.pied img { border-radius: 10px; }
+.pied p { margin: 0; }
+
+
+/* ---------- Pages simples (livre d'or, compte, connexion...) ---------- */
+.page { max-width: 46rem; padding-top: 4rem; }
+.page.etroite { max-width: 28rem; }
+.page h1 { font-size: clamp(2rem, 4.5vw, 2.8rem); margin-bottom: 0.6rem; }
+.page > p { color: var(--discret); }
+.page .carte { margin-top: 1.6rem; }
+.page .carte:hover { transform: none; }
+.lien-bas { margin-top: 1.4rem; color: var(--discret); }
+
+/* ---------- Formulaires ---------- */
+.formulaire { display: grid; gap: 0.9rem; }
+.formulaire label { display: grid; gap: 0.35rem; font-size: 0.9rem; font-weight: 600; }
+.formulaire input, .formulaire textarea {
+    font: inherit;
+    font-weight: 400;
+    width: 100%;
+    padding: 0.7rem 0.85rem;
+    border-radius: 10px;
+    border: 1px solid var(--bord);
+    background: color-mix(in srgb, var(--fond) 60%, transparent);
+    color: var(--texte);
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+.formulaire textarea { resize: vertical; min-height: 6rem; }
+.formulaire input:focus, .formulaire textarea:focus {
+    outline: none;
+    border-color: var(--accent-1);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-1) 25%, transparent);
+}
+.formulaire .bouton { justify-self: start; }
+
+.statut { min-height: 1.5em; margin: 0.6rem 0 0; color: #f87171; font-size: 0.93rem; }
+.statut:empty { min-height: 0; margin: 0; }
+
+/* ---------- Livre d'or ---------- */
+.messages { display: grid; gap: 0.9rem; margin-top: 2rem; }
+.message { padding: 1.1rem 1.3rem; border-radius: 14px; border: 1px solid var(--bord); background: var(--carte); }
+.message-entete { display: flex; align-items: baseline; gap: 0.7rem; flex-wrap: wrap; margin-bottom: 0.4rem; }
+.message-entete strong { color: var(--texte); }
+.message-entete time { color: var(--discret); font-size: 0.85rem; }
+.message p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bouton-discret {
+    margin-left: auto;
+    font: inherit;
+    font-size: 0.82rem;
+    padding: 0.2rem 0.65rem;
+    border-radius: 999px;
+    border: 1px solid var(--bord);
+    background: none;
+    color: var(--discret);
+    cursor: pointer;
+}
+.bouton-discret:hover { color: #f87171; border-color: #f87171; }
+
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    * { transition: none !important; }
+}
+
+@media (max-width: 900px) {
+    .liens a:not(.pilule) { display: none; }
+}

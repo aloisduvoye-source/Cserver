@@ -3,22 +3,7 @@ import { utilisateurConnecte } from "/js/api.js";
 const reduireAnimations = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const attendre = (ms) => new Promise((r) => setTimeout(r, reduireAnimations ? 0 : ms));
 
-// ---------- Thème clair / sombre ----------
-// Sans choix du visiteur, le CSS suit le système : le script ne s'en mêle que si on a
-// cliqué sur le bouton (choix mémorisé dans data-theme).
 const racine = document.documentElement;
-try {
-    const memorise = localStorage.getItem("theme");
-    if (memorise) racine.dataset.theme = memorise;
-} catch { /* stockage indisponible (navigation privée) : thème du système */ }
-
-document.getElementById("theme").addEventListener("click", () => {
-    const actuel = racine.dataset.theme
-        ?? (matchMedia("(prefers-color-scheme: light)").matches ? "clair" : "sombre");
-    const theme = actuel === "clair" ? "sombre" : "clair";
-    racine.dataset.theme = theme;
-    try { localStorage.setItem("theme", theme); } catch { /* pas mémorisé, tant pis */ }
-});
 
 // ---------- Apparition au défilement et compteurs ----------
 function animerCompteur(el) {
@@ -95,15 +80,12 @@ async function ecrireTerminal() {
 }
 ecrireTerminal();
 
-// ---------- Session : bouton de la barre et carte « En direct » ----------
+// ---------- Session : carte « En direct » (le bouton de la barre est géré par commun.js) ----------
 async function afficherSession() {
     const user = await utilisateurConnecte();
-    const lien = document.getElementById("lien-compte");
     const valeur = document.getElementById("direct-session");
     const detail = document.getElementById("direct-session-detail");
     if (user) {
-        lien.textContent = user.username;
-        lien.href = "/compte.html";
         valeur.textContent = `Connecté : ${user.username}`;
         detail.textContent = "Cookie de session HttpOnly, invisible pour ce script.";
     } else {

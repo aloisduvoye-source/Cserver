@@ -3,23 +3,47 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>compte</title>
+    <title>Compte — Cserver</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/commun.css">
 </head>
 <body>
-    <h1>compte</h1>
+    <header class="barre">
+        <nav class="barre-contenu">
+            <a class="logo" href="/"><span class="logo-signe">C</span>server</a>
+            <div class="liens">
+                <a href="/">Accueil</a>
+                <a href="/livre.html">Livre d'or</a>
+                <a href="/about.html">À propos</a>
+                <a id="lien-compte" class="pilule" href="/connexion.html">Connexion</a>
+                <button id="theme" class="bouton-theme" type="button" aria-label="Changer de thème">◐</button>
+            </div>
+        </nav>
+    </header>
 
-    <div id="connecte" hidden>
-        <p>Connecté en tant que <strong id="username"></strong>.</p>
-        <p><button id="logout">se déconnecter</button></p>
-    </div>
+    <main class="page etroite">
+        <p class="surtitre">Compte</p>
+        <h1>Mon compte</h1>
 
-    <p id="anonyme" hidden>
-        Tu n'es pas connecté : <a href="/connexion.html">connexion</a> ou <a href="/inscription.html">inscription</a>.
-    </p>
+        <div id="connecte" class="carte" hidden>
+            <p>Connecté en tant que <strong id="username"></strong>.</p>
+            <p class="lien-bas"><button id="logout" class="bouton secondaire" type="button">Se déconnecter</button></p>
+        </div>
 
-    <p><a href="/livre.html">livre d'or</a> - <a href="/">back</a></p>
+        <div id="anonyme" class="carte" hidden>
+            <p>Tu n'es pas connecté.</p>
+            <p class="lien-bas"><a class="bouton principal" href="/connexion.html">Connexion</a> <a class="bouton secondaire" href="/inscription.html">Inscription</a></p>
+        </div>
+    </main>
+
+    <footer class="pied">
+        <div class="pied-contenu">
+            <img src="/img/btw.jpeg" alt="" width="40" height="40">
+            <p>Servi par Cserver · <a href="/">accueil</a> · <a href="/about.html">à propos</a></p>
+        </div>
+    </footer>
+
+    <script type="module" src="/js/commun.js"></script>
     <script type="module" src="/js/compte.js"></script>
 </body>
 </html>

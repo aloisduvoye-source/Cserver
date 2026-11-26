@@ -9,6 +9,8 @@ let user = null;
 // Le bouton n'est qu'une aide : c'est le serveur qui refuse (403) de supprimer le message d'un autre
 function boutonSupprimer(m) {
     const bouton = document.createElement("button");
+    bouton.type = "button";
+    bouton.className = "bouton-discret";
     bouton.textContent = "supprimer";
     bouton.addEventListener("click", async () => {
         if (!confirm("Supprimer ce message ?")) return;
@@ -28,16 +30,25 @@ async function charger() {
 
     liste.replaceChildren();
     for (const m of messages) {
-        const p = document.createElement("p");
-        const entete = document.createElement("strong");
+        const article = document.createElement("article");
+        article.className = "message";
+
+        const entete = document.createElement("div");
+        entete.className = "message-entete";
+        const auteur = document.createElement("strong");
+        const date = document.createElement("time");
         // textContent : un message contenant du HTML s'affiche tel quel, sans être exécuté
-        entete.textContent = `${m.nom} (${m.date})`;
-        p.append(entete);
+        auteur.textContent = m.nom;
+        date.textContent = m.date;
+        entete.append(auteur, date);
         if (user && m.nom === user.username) {
-            p.append(" ", boutonSupprimer(m));
+            entete.append(boutonSupprimer(m));
         }
-        p.append(document.createElement("br"), m.message);
-        liste.append(p);
+
+        const texte = document.createElement("p");
+        texte.textContent = m.message;
+        article.append(entete, texte);
+        liste.append(article);
     }
 }
 

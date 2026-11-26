@@ -3,23 +3,50 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>connexion</title>
+    <title>Connexion — Cserver</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/commun.css">
 </head>
 <body>
-    <h1>connexion</h1>
+    <header class="barre">
+        <nav class="barre-contenu">
+            <a class="logo" href="/"><span class="logo-signe">C</span>server</a>
+            <div class="liens">
+                <a href="/">Accueil</a>
+                <a href="/livre.html">Livre d'or</a>
+                <a href="/about.html">À propos</a>
+                <a id="lien-compte" class="pilule" href="/connexion.html">Connexion</a>
+                <button id="theme" class="bouton-theme" type="button" aria-label="Changer de thème">◐</button>
+            </div>
+        </nav>
+    </header>
 
-    <form id="login">
-        <p><input name="username" placeholder="nom d'utilisateur" autocomplete="username" required></p>
-        <p><input name="password" type="password" placeholder="mot de passe" autocomplete="current-password" required></p>
-        <p><button type="submit">se connecter</button></p>
-    </form>
+    <main class="page etroite">
+        <p class="surtitre">Compte</p>
+        <h1>Connexion</h1>
 
-    <p id="statut"></p>
+        <form id="login" class="carte formulaire">
+            <label>Nom d'utilisateur
+                <input name="username" autocomplete="username" required>
+            </label>
+            <label>Mot de passe
+                <input name="password" type="password" autocomplete="current-password" required>
+            </label>
+            <button class="bouton principal" type="submit">Se connecter</button>
+            <p id="statut" class="statut"></p>
+        </form>
 
-    <p>Pas encore de compte ? <a href="/inscription.html">Inscris-toi</a>.</p>
-    <p><a href="/livre.html">livre d'or</a> - <a href="/">back</a></p>
+        <p class="lien-bas">Pas encore de compte ? <a href="/inscription.html">Inscris-toi</a>.</p>
+    </main>
+
+    <footer class="pied">
+        <div class="pied-contenu">
+            <img src="/img/btw.jpeg" alt="" width="40" height="40">
+            <p>Servi par Cserver · <a href="/">accueil</a> · <a href="/about.html">à propos</a></p>
+        </div>
+    </footer>
+
+    <script type="module" src="/js/commun.js"></script>
     <script type="module" src="/js/connexion.js"></script>
 </body>
 </html>
