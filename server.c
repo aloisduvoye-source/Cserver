@@ -7,6 +7,7 @@
 #include<sys/stat.h>
 #include<fcntl.h>
 #include<signal.h>
+#include<sys/time.h>
 
 char *content_type(char* filename){
 	char *dot =strrchr(filename, '.');
@@ -129,6 +130,12 @@ int main(){
 
 		if (pid == 0){
 			close(server);
+
+			// Un client qui n'envoie rien (ou ne lit rien) pendant 5 s est abandonné
+			struct timeval tv = { .tv_sec = 5, .tv_usec = 0 };
+			setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+			setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
 			handle_client(client);
 			close(client);
 			exit(0);
