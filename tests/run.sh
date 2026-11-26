@@ -86,6 +86,13 @@ expect "supprimer un id inexistant"     404 -b "$JAR" -X DELETE "$URL/api/messag
 expect "supprimer son propre message"   204 -b "$JAR" -X DELETE "$URL/api/messages/$ID"
 expect "message bien supprimé"          404 "$URL/api/messages/$ID"
 
+echo "== protection CSRF (en-tête Origin)"
+expect "POST depuis un autre site"      403 -b "$JAR" -H "Origin: https://pirate.example" -d 'message=x' "$URL/api/messages"
+expect "DELETE depuis un autre site"    403 -b "$JAR" -H "Origin: https://pirate.example" -X DELETE "$URL/api/messages/1"
+expect "Origin illisible"               403 -b "$JAR" -H "Origin: null" -d 'message=x' "$URL/api/messages"
+expect "POST depuis le site lui-même"   201 -b "$JAR" -H "Origin: http://localhost:$PORT" -d 'message=x' "$URL/api/messages"
+expect "GET depuis un autre site (lecture)" 200 -H "Origin: https://pirate.example" "$URL/api/messages"
+
 echo "== écritures simultanées"
 CODES=$(for i in $(seq 20); do
     curl -s -o /dev/null -w '%{http_code}\n' -b "$JAR" -d "message=m$i" "$URL/api/messages" &

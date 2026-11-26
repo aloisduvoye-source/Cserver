@@ -150,12 +150,27 @@ function router.merge(...)
     return all
 end
 
+local UNSAFE_METHODS = { POST = true, PUT = true, PATCH = true, DELETE = true }
+
+-- Protection CSRF, en plus de SameSite=Lax : une requête qui modifie quelque chose et vient
+-- d'une page d'un autre site est refusée. Le navigateur indique dans Origin le site de la
+-- page qui envoie la requête ; sans Origin (curl, scripts), ce n'est pas un navigateur et la
+-- requête passe. Derrière Caddy, Host est le domaine public, comme dans Origin.
+local function cross_site(req)
+    if not UNSAFE_METHODS[req.method] then return false end
+    local origin = req.headers["origin"]
+    if origin == nil then return false end
+    local origin_host = origin:match("^https?://([^/]+)$")
+    return origin_host == nil or origin_host:lower() ~= (req.headers["host"] or ""):lower()
+end
+
 -- routes : { ["/api/x"] = { GET = fn, POST = fn }, ["/api/x/:id"] = { DELETE = fn }, ... }
 function router.handle(routes, req)
     local route, params = find(routes, req.path)
     if not route then return finish(404, "inconnu") end
     local action = route[req.method]
     if not action then return finish(405, "methode non autorisee") end
+    if cross_site(req) then return finish(403, "requête venant d'un autre site refusée") end
 
     req = prepare(req)
     req.params = params
