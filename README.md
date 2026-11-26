@@ -16,6 +16,7 @@ sudo luarocks --lua-version 5.4 install argon2            # Argon2 depuis Lua
 ## Compiler et lancer
 
 ```sh
-gcc -Wall -o server server.c $(pkg-config --cflags --libs lua5.4)
-./server   # depuis la racine du projet : http://localhost:8080
+make          # compile le serveur
+make run      # compile puis lance : http://localhost:8080
+make test     # tests de bout en bout sur une copie du projet (le port 8080 doit être libre)
 ```
