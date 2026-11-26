@@ -62,18 +62,9 @@ end
 function auth.create_session(user_id)
     local token = random_hex(32)
     local now = os.time()
-    local conn = db.open()
-
-    -- Ménage : sessions expirées de tout le monde
-    local purge = conn:prepare("DELETE FROM sessions WHERE expires <= ?")
-    purge:bind_values(now); purge:step(); purge:finalize()
-
-    local stmt = conn:prepare("INSERT INTO sessions(token, user_id, expires) VALUES (?, ?, ?)")
-    stmt:bind_values(token, user_id, now + SESSION_DURATION)
-    local rc = stmt:step()
-    stmt:finalize(); conn:close()
-    if rc ~= db.DONE then error("création de session: code " .. rc) end
-
+    db.exec("DELETE FROM sessions WHERE expires <= ?", now)   -- ménage : sessions expirées
+    db.exec("INSERT INTO sessions(token, user_id, expires) VALUES (?, ?, ?)",
+            token, user_id, now + SESSION_DURATION)
     return auth.session_cookie(token, SESSION_DURATION)
 end
 
@@ -96,28 +87,18 @@ end
 function auth.current_user(req)
     local token = session_token(req)
     if not token then return nil end
-
-    local conn = db.open()
-    local stmt = conn:prepare([[
+    return db.query_one([[
         SELECT users.id, users.username FROM sessions
         JOIN users ON users.id = sessions.user_id
         WHERE sessions.token = ? AND sessions.expires > ?
-    ]])
-    stmt:bind_values(token, os.time())
-    local user = nil
-    for row in stmt:nrows() do user = { id = row.id, username = row.username } end
-    stmt:finalize(); conn:close()
-    return user
+    ]], token, os.time())
 end
 
 -- Supprime la session de la requête et renvoie l'en-tête Set-Cookie qui efface le cookie
 function auth.destroy_session(req)
     local token = session_token(req)
     if token then
-        local conn = db.open()
-        local stmt = conn:prepare("DELETE FROM sessions WHERE token = ?")
-        stmt:bind_values(token); stmt:step(); stmt:finalize()
-        conn:close()
+        db.exec("DELETE FROM sessions WHERE token = ?", token)
     end
     return auth.session_cookie("", 0)
 end
@@ -127,23 +108,15 @@ end
 ---------------------------------------------------------------------------
 
 function auth.too_many_failures(ip)
-    local conn = db.open()
-    local stmt = conn:prepare("SELECT count(*) AS n FROM login_failures WHERE ip = ? AND time > ?")
-    stmt:bind_values(ip, os.time() - FAILURE_WINDOW)
-    local n = 0
-    for row in stmt:nrows() do n = row.n end
-    stmt:finalize(); conn:close()
-    return n >= MAX_FAILURES
+    local row = db.query_one("SELECT count(*) AS n FROM login_failures WHERE ip = ? AND time > ?",
+                             ip, os.time() - FAILURE_WINDOW)
+    return row.n >= MAX_FAILURES
 end
 
 function auth.record_failure(ip)
     local now = os.time()
-    local conn = db.open()
-    local purge = conn:prepare("DELETE FROM login_failures WHERE time <= ?")
-    purge:bind_values(now - FAILURE_WINDOW); purge:step(); purge:finalize()
-    local stmt = conn:prepare("INSERT INTO login_failures(ip, time) VALUES (?, ?)")
-    stmt:bind_values(ip, now); stmt:step(); stmt:finalize()
-    conn:close()
+    db.exec("DELETE FROM login_failures WHERE time <= ?", now - FAILURE_WINDOW)
+    db.exec("INSERT INTO login_failures(ip, time) VALUES (?, ?)", ip, now)
 end
 
 return auth
