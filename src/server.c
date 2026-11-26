@@ -10,6 +10,7 @@
 #include<fcntl.h>
 #include<signal.h>
 #include<errno.h>
+#include<sys/wait.h>
 #include<sys/time.h>
 #include<strings.h>
 #include<ctype.h>
@@ -19,6 +20,7 @@
 #include<lualib.h>
 
 #define PORT 8080           // port d'écoute du serveur
+#define MAX_CLIENTS 100     // processus enfants simultanés, au-delà on répond 503
 #define MAX_REQUEST 65536   // en-têtes + corps, au-delà on refuse
 #define WEBMEDIA "www"      // dossier des fichiers statiques, relatif au dossier de l'application
 #define DEFAULT_APP "app"   // dossier de l'application si aucun n'est donné : ./server [dossier]
@@ -394,8 +396,47 @@ void handle_client(int client, const char *ip){
 	close(file);
 }
 
+// Nombre de processus enfants en cours. Modifié par le gestionnaire de SIGCHLD :
+// volatile pour que le compilateur relise toujours la vraie valeur.
+static volatile sig_atomic_t active_children = 0;
+
+// Appelé quand un enfant se termine : on le récupère (pas de zombie) et on le décompte.
+// waitpid en boucle, car plusieurs fins d'enfants peuvent n'envoyer qu'un seul signal.
+void on_child_exit(int sig){
+	(void)sig;
+	int saved_errno = errno;   // waitpid peut modifier errno, que le code interrompu utilise peut-être
+	while (waitpid(-1, NULL, WNOHANG) > 0){
+		active_children--;
+	}
+	errno = saved_errno;
+}
+
+// Réponse envoyée directement par le parent quand il y a trop de clients.
+// MSG_DONTWAIT : le parent ne doit jamais rester bloqué sur un client.
+void send_busy(int client){
+	const char *response =
+		"HTTP/1.0 503 Service Unavailable\r\n"
+		"Content-Type: text/plain\r\n"
+		"Retry-After: 1\r\n"
+		"\r\n"
+		"503 serveur occupé, réessaie dans un instant\n";
+	send(client, response, strlen(response), MSG_DONTWAIT);
+}
+
 int main(int argc, char **argv){
-	signal(SIGCHLD, SIG_IGN);
+	// SA_RESTART : accept() reprend tout seul quand SIGCHLD l'interrompt
+	// SA_NOCLDSTOP : pas de signal quand un enfant est seulement mis en pause
+	struct sigaction sa;
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = on_child_exit;
+	sigemptyset(&sa.sa_mask);
+	sa.sa_flags = SA_RESTART | SA_NOCLDSTOP;
+	sigaction(SIGCHLD, &sa, NULL);
+
+	// Pour modifier active_children sans que le gestionnaire s'exécute au milieu
+	sigset_t chld;
+	sigemptyset(&chld);
+	sigaddset(&chld, SIGCHLD);
 	// Écrire vers un client qui a fermé la connexion ne doit pas tuer le processus :
 	// write() renvoie alors une erreur (EPIPE), gérée par write_all
 	signal(SIGPIPE, SIG_IGN);
@@ -459,18 +500,36 @@ int main(int argc, char **argv){
 		char ip[INET_ADDRSTRLEN];
 		inet_ntop(AF_INET, &client_addr.sin_addr, ip, sizeof(ip));
 
+		if (active_children >= MAX_CLIENTS){
+			send_busy(client);
+			close(client);
+			continue;
+		}
+
 		printf("client fd %d\n", client);
 		fflush(stdout);
 
+		// SIGCHLD bloqué pendant fork + incrément : sinon un enfant très rapide pourrait
+		// être décompté au milieu de active_children++ et le compteur serait faux
+		sigprocmask(SIG_BLOCK, &chld, NULL);
 		pid_t pid = fork();
 
 		if (pid < 0){
+			sigprocmask(SIG_UNBLOCK, &chld, NULL);
 			perror("fork");
 			close(client);
 			continue;
 		}
 
+		if (pid > 0){
+			active_children++;
+			sigprocmask(SIG_UNBLOCK, &chld, NULL);
+		}
+
 		if (pid == 0){
+			// L'enfant n'a pas d'enfants : il remet SIGCHLD par défaut et le débloque
+			signal(SIGCHLD, SIG_DFL);
+			sigprocmask(SIG_UNBLOCK, &chld, NULL);
 			close(server);
 
 			// Un client qui n'envoie rien (ou ne lit rien) pendant 5 s est abandonné

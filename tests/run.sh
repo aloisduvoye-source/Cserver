@@ -146,6 +146,19 @@ done
 expect "11e essai bloqué"               429 -H 'X-Forwarded-For: 198.51.100.7' -d 'username=alice&password=motdepasse1' "$URL/api/login"
 expect "autre IP non bloquée"           200 -H 'X-Forwarded-For: 198.51.100.8' -d 'username=alice&password=motdepasse1' "$URL/api/login"
 
+echo "== plafond de clients simultanés (100 connexions muettes, ~6 s)"
+IDLE=()
+for _ in $(seq 100); do
+    nc -d localhost "$PORT" > /dev/null 2>&1 &
+    IDLE+=($!)
+done
+sleep 1
+expect "101e client : serveur occupé"   503 "$URL/"
+sleep 5   # timeout de 5 s : les 100 enfants muets se terminent
+expect "places libérées après timeout"  200 "$URL/"
+kill "${IDLE[@]}" 2>/dev/null
+wait "${IDLE[@]}" 2>/dev/null
+
 echo "== journal du serveur"
 if grep -q 'handle()\|init()\|app.lua:' "$TMP/server.log"; then
     fail "erreurs Lua dans le journal :"
