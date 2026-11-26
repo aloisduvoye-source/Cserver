@@ -1,5 +1,5 @@
 -- Configuration commune de l'application. Une clé absente prend sa valeur par défaut
--- (celles indiquées ici). Réglages propres à une machine : config.local.lua (ignoré par git).
+-- (celles indiquées ici).
 -- Prise en compte : les clés « Serveur » et schema_path au redémarrage du serveur, les
 -- autres dès la requête suivante (une erreur dans ces dernières fait répondre 500 aux routes
 -- /api/ tant qu'elle n'est pas corrigée).
