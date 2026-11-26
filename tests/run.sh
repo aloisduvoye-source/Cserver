@@ -2,6 +2,7 @@
 # Tests de bout en bout : lance le serveur sur une COPIE du projet, avec une base
 # neuve, dans un dossier temporaire. La vraie base n'est jamais touchée.
 #   tests/run.sh            (ou : make test)
+#   APP=autre tests/run.sh  pour tester un autre dossier d'application
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -26,12 +27,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Copie de l'application, sans la base
-cp -r "$ROOT/app.lua" "$ROOT/lib" "$ROOT/routes" "$ROOT/www" "$TMP/"
-mkdir "$TMP/db"
-cp "$ROOT/db/schema.sql" "$TMP/db/"
+# Copie de l'application, sans la base (le framework lib/ est lu à côté du binaire)
+APP=${APP:-app}
+cp -r "$ROOT/$APP" "$TMP/app"
+rm -f "$TMP"/app/db/*.db*
 
-(cd "$TMP" && exec "$SERVER" > "$TMP/server.log" 2>&1) &
+"$SERVER" "$TMP/app" > "$TMP/server.log" 2>&1 &
 PID=$!
 
 for _ in $(seq 50); do

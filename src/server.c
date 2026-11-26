@@ -2,6 +2,8 @@
 #include<stdlib.h>
 #include<sys/socket.h>
 #include<unistd.h>
+#include<limits.h>
+#include<libgen.h>
 #include<netinet/in.h>
 #include<string.h>
 #include<sys/stat.h>
@@ -16,7 +18,24 @@
 #include<lualib.h>
 
 #define MAX_REQUEST 65536   // en-têtes + corps, au-delà on refuse
-#define WEBMEDIA "www"      // dossier des fichiers statiques, relatif au dossier de lancement
+#define WEBMEDIA "www"      // dossier des fichiers statiques, relatif au dossier de l'application
+#define DEFAULT_APP "app"   // dossier de l'application si aucun n'est donné : ./server [dossier]
+
+// package.path des états Lua : d'abord le framework (lib/ à côté du binaire),
+// puis l'application (dossier courant), puis les chemins par défaut de Lua
+static char lua_path[PATH_MAX * 2];
+
+// Nouvel état Lua avec les bibliothèques standard et le bon package.path
+lua_State *new_lua_state(void){
+	lua_State *L = luaL_newstate();
+	luaL_openlibs(L);
+	lua_getglobal(L, "package");
+	lua_getfield(L, -1, "path");
+	lua_pushfstring(L, "%s;%s", lua_path, lua_tostring(L, -1));
+	lua_setfield(L, -3, "path");
+	lua_pop(L, 2);
+	return L;
+}
 
 char *content_type(char* filename){
 	char *dot =strrchr(filename, '.');
@@ -159,8 +178,7 @@ int build_headers(lua_State *L, int idx, int status, size_t body_len, char *out,
 // puis envoie ce qu'elle renvoie : status, table d'en-têtes, corps
 void handle_lua(int client, const char *ip, const char *method, const char *path,
                 const char *query, const char *headers, const char *body, size_t body_len){
-	lua_State *L = luaL_newstate();
-	luaL_openlibs(L);
+	lua_State *L = new_lua_state();
 
 	if (luaL_dofile(L, "app.lua") != LUA_OK){
 		fprintf(stderr, "app.lua: %s\n", lua_tostring(L, -1));
@@ -219,8 +237,7 @@ void handle_lua(int client, const char *ip, const char *method, const char *path
 // Appelle init() dans app.lua une fois au démarrage (schéma de la base...).
 // Renvoie -1 en cas d'erreur : le serveur ne doit pas démarrer.
 int init_lua(void){
-	lua_State *L = luaL_newstate();
-	luaL_openlibs(L);
+	lua_State *L = new_lua_state();
 
 	if (luaL_dofile(L, "app.lua") != LUA_OK){
 		fprintf(stderr, "app.lua: %s\n", lua_tostring(L, -1));
@@ -349,8 +366,23 @@ void handle_client(int client, const char *ip){
 	close(file);
 }
 
-int main(){
+int main(int argc, char **argv){
 	signal(SIGCHLD, SIG_IGN);
+
+	// Le framework Lua (lib/) est à côté du binaire, quel que soit le dossier de lancement
+	char exe[PATH_MAX];
+	if (realpath("/proc/self/exe", exe) == NULL){
+		perror("realpath /proc/self/exe");
+		exit(1);
+	}
+	snprintf(lua_path, sizeof(lua_path), "%s/?.lua;./?.lua", dirname(exe));
+
+	// On se place dans le dossier de l'application : www/, db/ et app.lua y sont relatifs
+	const char *app_dir = argc > 1 ? argv[1] : DEFAULT_APP;
+	if (chdir(app_dir) < 0){
+		fprintf(stderr, "dossier d'application introuvable : %s\n", app_dir);
+		exit(1);
+	}
 
 	if (init_lua() < 0){
 		fprintf(stderr, "échec de l'initialisation, arrêt\n");

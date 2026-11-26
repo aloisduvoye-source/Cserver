@@ -2,6 +2,21 @@
 
 Un petit serveur HTTP écrit en C qui sert les fichiers de `www/` et délègue les routes `/api/` à un script Lua (`app.lua`) adossé à SQLite.
 
+## Organisation
+
+```
+src/server.c     moteur C : sockets, fork, timeouts, fichiers statiques, appel de Lua
+lib/             framework Lua réutilisable : routeur, db, auth, json, check, http, util
+app/             l'application (un autre projet = un autre dossier comme celui-ci)
+  app.lua        init() au démarrage, handle(req) pour chaque requête /api/
+  routes/        une fonction par route
+  www/           fichiers statiques
+  db/schema.sql  schéma appliqué au démarrage (db/data.db est créé à côté, non suivi par git)
+tests/run.sh     tests de bout en bout sur une copie de app/
+```
+
+Le serveur se lance avec `./server [dossier_app]` (`app` par défaut) : il trouve `lib/` à côté de son binaire, puis se place dans le dossier de l'application.
+
 ## Dépendances
 
 ```sh
@@ -17,6 +32,6 @@ sudo luarocks --lua-version 5.4 install argon2            # Argon2 depuis Lua
 
 ```sh
 make          # compile le serveur
-make run      # compile puis lance : http://localhost:8080
+make run      # compile puis lance app/ : http://localhost:8080 (make run APP=autre)
 make test     # tests de bout en bout sur une copie du projet (le port 8080 doit être libre)
 ```
