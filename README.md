@@ -46,4 +46,4 @@ make new DIR=~/nouveauProjet   # nouveau projet : framework + application minima
 
 ## Configuration
 
-Les réglages communs sont dans `app/config.lua` (une clé absente prend sa valeur par défaut, une clé inconnue empêche le démarrage). Les réglages propres à une machine (port, `cookie_secure`...) vont dans `app/config.local.lua`, ignoré par git, dont les clés remplacent celles de `config.lua` ; les tests l'ignorent. Il suffit de redémarrer le serveur après une modification, sans recompiler. `./server --get port` affiche la valeur réellement utilisée.
+Les réglages sont dans `app/config.lua` (une clé absente prend sa valeur par défaut, une clé inconnue empêche le démarrage). Il suffit de redémarrer le serveur après une modification, sans recompiler. `./server --get port` affiche la valeur réellement utilisée.

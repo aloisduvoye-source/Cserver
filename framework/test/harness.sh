@@ -27,11 +27,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Copie de l'application, sans la base ni les réglages locaux (config.local.lua) : les
-# tests tournent avec la config commune. framework/ est lu à côté du binaire.
+# Copie de l'application, sans la base (framework/ est lu à côté du binaire)
 APP=${APP:-app}
-command cp -r "$ROOT/$APP" "$TMP/app"
-rm -f "$TMP"/app/db/*.db* "$TMP/app/config.local.lua"
+cp -r "$ROOT/$APP" "$TMP/app"
+rm -f "$TMP"/app/db/*.db*
 
 # Port de test dans la config de la copie (créée ou complétée si besoin)
 CONF=$TMP/app/config.lua
