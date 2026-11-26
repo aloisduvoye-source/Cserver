@@ -70,6 +70,10 @@ int main(){
 			continue;
 		}
 
+		// Ignore la query string (?x=1) : elle ne fait pas partie du nom de fichier
+		char *query = strchr(path, '?');
+		if (query) *query = '\0';
+
 		printf("%s %s\n", method, path);
 
 		if (strstr(path, "..") != NULL){
