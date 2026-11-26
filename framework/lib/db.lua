@@ -16,6 +16,9 @@ end
 function db.open()
     local conn = assert(sqlite3.open(config.db_path))
     conn:busy_timeout(config.db_busy_timeout)
+    -- SQLite n'applique les REFERENCES (ex. ON DELETE CASCADE des sessions) que si chaque
+    -- connexion le demande
+    conn:exec("PRAGMA foreign_keys = ON")
     return conn
 end
 
