@@ -6,15 +6,18 @@ local util = require("lib.util")
 
 local account = {}
 
-local USERNAME_RULE = "nom d'utilisateur : 3 à 32 caractères parmi lettres, chiffres, _ et -"
+local USERNAME_MIN, USERNAME_MAX = 3, 32
+local PASSWORD_MIN, PASSWORD_MAX = 8, 128
+local USERNAME_RULE = ("nom d'utilisateur : %d à %d caractères parmi lettres, chiffres, _ et -")
+    :format(USERNAME_MIN, USERNAME_MAX)
 -- Message identique pour « compte inconnu » et « mauvais mot de passe »
 local BAD_CREDENTIALS = "nom d'utilisateur ou mot de passe incorrect"
 
 -- POST /api/register : username, password -> crée le compte et connecte
 function account.register(req)
     local username = check.match(req.form.username, "username", "^[%w_%-]+$", USERNAME_RULE)
-    if #username < 3 or #username > 32 then http.fail(400, USERNAME_RULE) end
-    local password = check.text(req.form.password, "mot de passe", 8, 128)
+    if #username < USERNAME_MIN or #username > USERNAME_MAX then http.fail(400, USERNAME_RULE) end
+    local password = check.text(req.form.password, "mot de passe", PASSWORD_MIN, PASSWORD_MAX)
 
     local created, user_id = db.try_exec("INSERT INTO users(username, password_hash) VALUES (?, ?)",
                                          username, auth.hash_password(password))
@@ -31,7 +34,7 @@ function account.login(req)
     end
 
     local username, password = req.form.username or "", req.form.password or ""
-    if #password > 128 then http.fail(401, BAD_CREDENTIALS) end
+    if #password > PASSWORD_MAX then http.fail(401, BAD_CREDENTIALS) end
 
     local user = db.query_one("SELECT id, username, password_hash FROM users WHERE username = ?", username)
     -- Sans compte, on calcule quand même un hachage : même temps de réponse

@@ -4,8 +4,11 @@ local http = require("lib.http")
 
 local messages = {}
 
+local LIST_LIMIT = 100        -- messages renvoyés par la liste
+local MESSAGE_MAX = 2000      -- caractères
+
 function messages.list(req)
-    return db.query("SELECT id, nom, texte AS message, date FROM messages ORDER BY id DESC LIMIT 100")
+    return db.query("SELECT id, nom, texte AS message, date FROM messages ORDER BY id DESC LIMIT ?", LIST_LIMIT)
 end
 
 function messages.get(req)
@@ -16,7 +19,7 @@ end
 
 function messages.create(req)
     local user = req:require_user()
-    local text = check.text(req.form.message, "message", 1, 2000)
+    local text = check.text(req.form.message, "message", 1, MESSAGE_MAX)
     db.exec("INSERT INTO messages(nom, texte) VALUES (?, ?)", user.username, text)
     return 201, "ok"
 end

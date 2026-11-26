@@ -2,16 +2,9 @@
 local argon2 = require("argon2")
 local db = require("lib.db")
 local util = require("lib.util")
+local config = require("lib.config")
 
 local auth = {}
-
-local SESSION_DURATION = 7 * 24 * 3600   -- 7 jours
-local MAX_FAILURES     = 10              -- échecs de connexion autorisés par IP...
-local FAILURE_WINDOW   = 15 * 60         -- ...sur 15 minutes
-
--- Mettre à false uniquement pour tester en HTTP depuis une autre machine que localhost :
--- avec Secure, le navigateur n'envoie le cookie qu'en HTTPS (et sur http://localhost).
-local COOKIE_SECURE = true
 
 -- Paramètres Argon2id recommandés par l'OWASP : 19 Mo de mémoire, 2 passes
 local ARGON2_OPTIONS = {
@@ -56,15 +49,15 @@ function auth.create_session(user_id)
     local now = os.time()
     db.exec("DELETE FROM sessions WHERE expires <= ?", now)
     db.exec("INSERT INTO sessions(token, user_id, expires) VALUES (?, ?, ?)",
-            token, user_id, now + SESSION_DURATION)
-    return auth.session_cookie(token, SESSION_DURATION)
+            token, user_id, now + config.session_duration)
+    return auth.session_cookie(token, config.session_duration)
 end
 
 -- En-tête Set-Cookie. HttpOnly : invisible pour le JavaScript de la page.
 -- SameSite=Lax : pas envoyé par les formulaires POST d'un autre site (CSRF).
 function auth.session_cookie(token, max_age)
     local cookie = "session=" .. token .. "; Path=/; Max-Age=" .. max_age .. "; HttpOnly; SameSite=Lax"
-    if COOKIE_SECURE then cookie = cookie .. "; Secure" end
+    if config.cookie_secure then cookie = cookie .. "; Secure" end
     return cookie
 end
 
@@ -96,13 +89,13 @@ end
 
 function auth.too_many_failures(ip)
     local row = db.query_one("SELECT count(*) AS n FROM login_failures WHERE ip = ? AND time > ?",
-                             ip, os.time() - FAILURE_WINDOW)
-    return row.n >= MAX_FAILURES
+                             ip, os.time() - config.login_failure_window)
+    return row.n >= config.login_max_failures
 end
 
 function auth.record_failure(ip)
     local now = os.time()
-    db.exec("DELETE FROM login_failures WHERE time <= ?", now - FAILURE_WINDOW)
+    db.exec("DELETE FROM login_failures WHERE time <= ?", now - config.login_failure_window)
     db.exec("INSERT INTO login_failures(ip, time) VALUES (?, ?)", ip, now)
 end
 

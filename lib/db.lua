@@ -1,12 +1,10 @@
 local sqlite3 = require("lsqlite3")
+local config = require("lib.config")
 
 local db = {}
 
 db.DONE = sqlite3.DONE
 db.CONSTRAINT = sqlite3.CONSTRAINT
-
-local DB_PATH = "db/data.db"
-local SCHEMA_PATH = "db/schema.sql"
 
 local function read_file(path)
     local f = assert(io.open(path, "r"))
@@ -16,9 +14,8 @@ local function read_file(path)
 end
 
 function db.open()
-    local conn = assert(sqlite3.open(DB_PATH))
-    -- Attend jusqu'à 2 s si un autre processus utilise la base
-    conn:busy_timeout(2000)
+    local conn = assert(sqlite3.open(config.db_path))
+    conn:busy_timeout(config.db_busy_timeout)
     return conn
 end
 
@@ -119,7 +116,7 @@ end
 -- Applique schema.sql. Appelée une seule fois, au démarrage du serveur (init() dans app.lua)
 function db.init()
     local conn = db.open()
-    if conn:exec(read_file(SCHEMA_PATH)) ~= sqlite3.OK then
+    if conn:exec(read_file(config.schema_path)) ~= sqlite3.OK then
         local err = conn:errmsg(); conn:close()
         error("schema.sql: " .. err)
     end

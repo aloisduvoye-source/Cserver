@@ -7,15 +7,10 @@ set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SERVER=${SERVER:-$ROOT/server}
-PORT=8080
-URL=http://localhost:$PORT
+TEST_PORT=${TEST_PORT:-18080}   # différent du port habituel : ton serveur peut rester lancé
 
 if [ ! -x "$SERVER" ]; then
     echo "binaire introuvable : $SERVER (lance make)" >&2
-    exit 2
-fi
-if ss -ltn | grep -q ":$PORT "; then
-    echo "le port $PORT est occupé : arrête ton serveur avant de lancer les tests" >&2
     exit 2
 fi
 
@@ -31,6 +26,29 @@ trap cleanup EXIT
 APP=${APP:-app}
 cp -r "$ROOT/$APP" "$TMP/app"
 rm -f "$TMP"/app/db/*.db*
+
+# Port de test dans la config de la copie (créée ou complétée si besoin)
+CONF=$TMP/app/config.lua
+if [ ! -f "$CONF" ]; then
+    echo "return { port = $TEST_PORT }" > "$CONF"
+elif grep -qE '^[[:space:]]*port[[:space:]]*=' "$CONF"; then
+    sed -i -E "s/^([[:space:]]*port[[:space:]]*=[[:space:]]*)[0-9]+/\1$TEST_PORT/" "$CONF"
+else
+    sed -i -E "0,/return[[:space:]]*\{/s//return { port = $TEST_PORT,/" "$CONF"
+fi
+
+# Valeurs réellement utilisées par le serveur (config + valeurs par défaut)
+get() { "$SERVER" --get "$1" "$TMP/app"; }
+PORT=$(get port) || { echo "config.lua invalide" >&2; exit 2; }
+MAX_CLIENTS=$(get max_clients)
+TIMEOUT=$(get timeout)
+MAX_REQUEST=$(get max_request)
+URL=http://localhost:$PORT
+
+if ss -ltn | grep -q ":$PORT "; then
+    echo "le port de test $PORT est occupé (TEST_PORT=... pour en choisir un autre)" >&2
+    exit 2
+fi
 
 "$SERVER" "$TMP/app" > "$TMP/server.log" 2>&1 &
 PID=$!
@@ -107,7 +125,7 @@ expect "route inconnue"                 404 "$URL/api/zzz"
 expect "méthode non autorisée"          405 -X PUT "$URL/api/messages"
 expect "liste vide"                     200 "$URL/api/messages"
 contains "liste vide en JSON"           "[]"
-expect "corps trop gros"                413 --data-binary @<(head -c 100000 /dev/zero | tr '\0' a) "$URL/api/messages"
+expect "corps trop gros"                413 --data-binary @<(head -c $((MAX_REQUEST + 1000)) /dev/zero | tr '\0' a) "$URL/api/messages"
 
 echo "== inscription / connexion"
 expect "anonyme : /api/me"              401 "$URL/api/me"
@@ -163,15 +181,15 @@ done
 expect "11e essai bloqué"               429 -H 'X-Forwarded-For: 198.51.100.7' -d 'username=alice&password=motdepasse1' "$URL/api/login"
 expect "autre IP non bloquée"           200 -H 'X-Forwarded-For: 198.51.100.8' -d 'username=alice&password=motdepasse1' "$URL/api/login"
 
-echo "== plafond de clients simultanés (100 connexions muettes, ~6 s)"
+echo "== plafond de clients simultanés ($MAX_CLIENTS connexions muettes, ~$((TIMEOUT + 1)) s)"
 IDLE=()
-for _ in $(seq 100); do
+for _ in $(seq "$MAX_CLIENTS"); do
     nc -d localhost "$PORT" > /dev/null 2>&1 &
     IDLE+=($!)
 done
 sleep 1
-expect "101e client : serveur occupé"   503 "$URL/"
-sleep 5   # timeout de 5 s : les 100 enfants muets se terminent
+expect "client en trop : serveur occupé" 503 "$URL/"
+sleep "$TIMEOUT"   # après le timeout, les enfants muets se terminent
 expect "places libérées après timeout"  200 "$URL/"
 kill "${IDLE[@]}" 2>/dev/null
 wait "${IDLE[@]}" 2>/dev/null

@@ -19,12 +19,19 @@
 #include<lauxlib.h>
 #include<lualib.h>
 
-#define PORT 8080
-#define BIND_ADDRESS "127.0.0.1"
-#define MAX_CLIENTS 100     // processus enfants simultanés, au-delà on répond 503
-#define MAX_REQUEST 65536   // en-têtes + corps, au-delà on refuse
-#define WEBMEDIA "www"      // dossier des fichiers statiques, relatif au dossier de l'application
 #define DEFAULT_APP "app"   // dossier de l'application si aucun n'est donné : ./server [dossier]
+
+// Réglages du serveur, lus au démarrage dans config.lua (dossier de l'application).
+// Les valeurs ci-dessous servent quand une clé est absente.
+static struct {
+	int port;
+	char bind_address[64];
+	int max_clients;      // processus enfants simultanés, au-delà on répond 503
+	int max_request;      // en-têtes + corps en octets, au-delà on refuse
+	int timeout;          // secondes sans activité avant d'abandonner un client
+	int backlog;          // connexions en attente d'accept()
+	char webmedia[256];   // dossier des fichiers statiques, relatif au dossier de l'application
+} cfg = { 8080, "127.0.0.1", 100, 65536, 5, 10, "www" };
 
 // package.path des états Lua : d'abord le framework (lib/ à côté du binaire),
 // puis l'application (dossier courant), puis les chemins par défaut de Lua
@@ -39,6 +46,80 @@ lua_State *new_lua_state(void){
 	lua_setfield(L, -3, "path");
 	lua_pop(L, 2);
 	return L;
+}
+
+// Lit l'entier key de la table au sommet de la pile. Absent : out est gardé.
+static int config_int(lua_State *L, const char *key, int *out, int min, int max){
+	int ok = 0;
+	lua_getfield(L, -1, key);
+	if (lua_isnil(L, -1)){
+		ok = 1;
+	} else if (lua_isinteger(L, -1)){
+		lua_Integer v = lua_tointeger(L, -1);
+		if (v >= min && v <= max){ *out = (int)v; ok = 1; }
+	}
+	if (!ok) fprintf(stderr, "config.lua : %s doit être un entier entre %d et %d\n", key, min, max);
+	lua_pop(L, 1);
+	return ok ? 0 : -1;
+}
+
+static int config_string(lua_State *L, const char *key, char *out, size_t size){
+	int ok = 0;
+	lua_getfield(L, -1, key);
+	if (lua_isnil(L, -1)){
+		ok = 1;
+	} else if (lua_type(L, -1) == LUA_TSTRING){
+		size_t len;
+		const char *s = lua_tolstring(L, -1, &len);
+		if (len > 0 && len < size){ memcpy(out, s, len + 1); ok = 1; }
+	}
+	if (!ok) fprintf(stderr, "config.lua : %s doit être une chaîne non vide de moins de %zu caractères\n", key, size);
+	lua_pop(L, 1);
+	return ok ? 0 : -1;
+}
+
+// Charge config.lua s'il existe. -1 : le serveur ne doit pas démarrer.
+int load_config(void){
+	if (access("config.lua", F_OK) != 0) return 0;
+
+	lua_State *L = new_lua_state();
+	if (luaL_dofile(L, "config.lua") != LUA_OK){
+		fprintf(stderr, "config.lua : %s\n", lua_tostring(L, -1));
+		lua_close(L);
+		return -1;
+	}
+	if (!lua_istable(L, -1)){
+		fprintf(stderr, "config.lua doit renvoyer une table : return { ... }\n");
+		lua_close(L);
+		return -1;
+	}
+
+	int err = 0;
+	err |= config_int(L, "port", &cfg.port, 1, 65535);
+	err |= config_string(L, "bind_address", cfg.bind_address, sizeof(cfg.bind_address));
+	err |= config_int(L, "max_clients", &cfg.max_clients, 1, 100000);
+	err |= config_int(L, "max_request", &cfg.max_request, 1024, 64 * 1024 * 1024);
+	err |= config_int(L, "timeout", &cfg.timeout, 1, 3600);
+	err |= config_int(L, "backlog", &cfg.backlog, 1, 65535);
+	err |= config_string(L, "webmedia", cfg.webmedia, sizeof(cfg.webmedia));
+	lua_close(L);
+	return err ? -1 : 0;
+}
+
+// ./server --get KEY [dossier] : affiche la valeur utilisée (pour make free, les tests...)
+int print_config(const char *key){
+	if (strcmp(key, "port") == 0)              printf("%d\n", cfg.port);
+	else if (strcmp(key, "bind_address") == 0) printf("%s\n", cfg.bind_address);
+	else if (strcmp(key, "max_clients") == 0)  printf("%d\n", cfg.max_clients);
+	else if (strcmp(key, "max_request") == 0)  printf("%d\n", cfg.max_request);
+	else if (strcmp(key, "timeout") == 0)      printf("%d\n", cfg.timeout);
+	else if (strcmp(key, "backlog") == 0)      printf("%d\n", cfg.backlog);
+	else if (strcmp(key, "webmedia") == 0)     printf("%s\n", cfg.webmedia);
+	else {
+		fprintf(stderr, "clé inconnue : %s\n", key);
+		return -1;
+	}
+	return 0;
 }
 
 char *content_type(char* filename){
@@ -290,16 +371,18 @@ int init_lua(void){
 
 void handle_client(int client, const char *ip){
 	// Lit jusqu'à la fin des en-têtes (ligne vide), qui peut arriver en plusieurs morceaux
-	static char request[MAX_REQUEST + 1];
+	static char *request = NULL;
+	size_t max = (size_t)cfg.max_request;
+	if (request == NULL && (request = malloc(max + 1)) == NULL) return;
 	size_t total = 0;
 	char *headers_end = NULL;
 
 	while (headers_end == NULL){
-		if (total >= MAX_REQUEST){
+		if (total >= max){
 			send_error(client, 413, "Payload Too Large");
 			return;
 		}
-		ssize_t n = read(client, request + total, MAX_REQUEST - total);
+		ssize_t n = read(client, request + total, max - total);
 		if (n <= 0) return;   // client parti ou timeout
 		total += n;
 		request[total] = '\0';
@@ -342,7 +425,7 @@ void handle_client(int client, const char *ip){
 
 		char *body = headers_end + 4;
 		size_t header_size = body - request;
-		if (content_length > MAX_REQUEST - header_size){
+		if (content_length > max - header_size){
 			send_error(client, 413, "Payload Too Large");
 			return;
 		}
@@ -362,7 +445,8 @@ void handle_client(int client, const char *ip){
 	snprintf(
 		filename,
 		sizeof(filename),
-		WEBMEDIA "%s",
+		"%s%s",
+		cfg.webmedia,
 		strcmp(path, "/") == 0 ? "/index.html" : path
 	);
 
@@ -446,10 +530,25 @@ int main(int argc, char **argv){
 	snprintf(lua_path, sizeof(lua_path), "%s/?.lua;./?.lua", dirname(exe));
 
 	// On se place dans le dossier de l'application : www/, db/ et app.lua y sont relatifs
-	const char *app_dir = argc > 1 ? argv[1] : DEFAULT_APP;
+	// ./server [--get KEY] [dossier]
+	const char *get_key = NULL;
+	int argi = 1;
+	if (argc > 2 && strcmp(argv[1], "--get") == 0){
+		get_key = argv[2];
+		argi = 3;
+	}
+	const char *app_dir = argc > argi ? argv[argi] : DEFAULT_APP;
 	if (chdir(app_dir) < 0){
 		fprintf(stderr, "dossier d'application introuvable : %s\n", app_dir);
 		exit(1);
+	}
+
+	if (load_config() < 0){
+		fprintf(stderr, "configuration invalide, arrêt\n");
+		exit(1);
+	}
+	if (get_key != NULL){
+		exit(print_config(get_key) == 0 ? 0 : 1);
 	}
 
 	if (init_lua() < 0){
@@ -466,9 +565,9 @@ int main(int argc, char **argv){
 	struct sockaddr_in address;
 	memset(&address, 0, sizeof(address));
 	address.sin_family = AF_INET;
-	address.sin_port = htons(PORT);
-	if (inet_pton(AF_INET, BIND_ADDRESS, &address.sin_addr) != 1){
-		fprintf(stderr, "adresse d'écoute invalide : %s\n", BIND_ADDRESS);
+	address.sin_port = htons(cfg.port);
+	if (inet_pton(AF_INET, cfg.bind_address, &address.sin_addr) != 1){
+		fprintf(stderr, "adresse d'écoute invalide : %s\n", cfg.bind_address);
 		exit(1);
 	}
 
@@ -480,12 +579,12 @@ int main(int argc, char **argv){
 		exit(1);
 	}
 
-	if(listen(server, 10)<0){
+	if(listen(server, cfg.backlog)<0){
 		perror("listen");
 		exit(1);
 	}
 
-	printf("listening on %s:%d\n", BIND_ADDRESS, PORT);
+	printf("listening on %s:%d\n", cfg.bind_address, cfg.port);
 	while (1){
 
 		struct sockaddr_in client_addr;
@@ -499,7 +598,7 @@ int main(int argc, char **argv){
 		char ip[INET_ADDRSTRLEN];
 		inet_ntop(AF_INET, &client_addr.sin_addr, ip, sizeof(ip));
 
-		if (active_children >= MAX_CLIENTS){
+		if (active_children >= cfg.max_clients){
 			send_busy(client);
 			close(client);
 			continue;
@@ -531,8 +630,8 @@ int main(int argc, char **argv){
 			sigprocmask(SIG_UNBLOCK, &chld, NULL);
 			close(server);
 
-			// Un client qui n'envoie rien (ou ne lit rien) pendant 5 s est abandonné
-			struct timeval tv = { .tv_sec = 5, .tv_usec = 0 };
+			// Un client qui n'envoie rien (ou ne lit rien) pendant cfg.timeout secondes est abandonné
+			struct timeval tv = { .tv_sec = cfg.timeout, .tv_usec = 0 };
 			setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 			setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 

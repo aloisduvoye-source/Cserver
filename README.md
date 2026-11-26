@@ -11,6 +11,7 @@ app/             l'application (un autre projet = un autre dossier comme celui-c
   app.lua        init() au démarrage, handle(req) pour chaque requête /api/
   routes/        une fonction par route
   www/           fichiers statiques
+  config.lua     réglages (port, adresse, limites, base, sessions...), lus au démarrage
   db/schema.sql  schéma appliqué au démarrage (db/data.db est créé à côté, non suivi par git)
 tests/run.sh     tests de bout en bout sur une copie de app/
 ```
@@ -33,5 +34,10 @@ sudo luarocks --lua-version 5.4 install argon2            # Argon2 depuis Lua
 ```sh
 make          # compile le serveur
 make run      # compile puis lance app/ : http://localhost:8080 (make run APP=autre)
-make test     # tests de bout en bout sur une copie du projet (le port 8080 doit être libre)
+make test     # tests de bout en bout sur une copie du projet, sur le port 18080
+make free     # arrête le serveur qui occupe le port configuré
 ```
+
+## Configuration
+
+Les réglages sont dans `app/config.lua` (une clé absente prend sa valeur par défaut, une clé inconnue empêche le démarrage). Il suffit de redémarrer le serveur après une modification, sans recompiler. `./server --get port` affiche la valeur réellement utilisée.
