@@ -5,6 +5,7 @@
 local defaults = {
     db_path = "db/data.db",
     schema_path = "db/schema.sql",
+    migrations_dir = "db/migrations",     -- 001.sql, 002.sql... appliqués dans l'ordre au démarrage
     db_busy_timeout = 2000,               -- ms d'attente si un autre processus utilise la base
     session_duration = 7 * 24 * 3600,     -- secondes
     login_max_failures = 10,              -- échecs de connexion autorisés par IP...
@@ -14,6 +15,9 @@ local defaults = {
     -- Avec Secure, le navigateur n'envoie le cookie qu'en HTTPS (et sur http://localhost) :
     -- false seulement pour tester en HTTP depuis une autre machine
     cookie_secure = true,
+    -- Comptes qui reçoivent le rôle admin au démarrage (et à leur inscription) ; les autres
+    -- comptes admin redeviennent user. Exemple : { "alois" }
+    admin_users = {},
 }
 
 local server_keys = {

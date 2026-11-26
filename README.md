@@ -19,6 +19,8 @@ app/             l'application (un autre projet = un autre dossier comme celui-c
   www/           fichiers statiques
   config.lua     réglages (port, adresse, limites, base, sessions...), lus au démarrage
   db/schema.sql  schéma appliqué au démarrage (db/data.db est créé à côté, non suivi par git)
+  db/migrations/ 001.sql, 002.sql... : modifications des tables existantes, appliquées une fois
+  pages/         pages protégées, servies par une route Lua après vérification (ex. pages/admin.html)
 tests/run.sh     tests de bout en bout sur une copie de app/
 ```
 

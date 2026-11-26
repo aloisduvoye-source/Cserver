@@ -173,6 +173,25 @@ contains "modules Lua comptés"          '"modules_lua":'
 contains "comptes comptés (alice, bob, 5 spam, autre)" '"comptes":8'
 expect "méthode non prévue"             405 -X POST "$URL/api/stats"
 
+echo "== rôles et page admin"
+DB=$TMP/app/db/data.db
+MIGRATION=$(python3 -I -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); print(db.execute("PRAGMA user_version").fetchone()[0], "role" in [r[1] for r in db.execute("PRAGMA table_info(users)")])' "$DB")
+[ "$MIGRATION" = "1 True" ] && ok "migration 001 appliquée (user_version 1, colonne role)" || fail "migration : $MIGRATION"
+expect "page admin : anonyme"           401 "$URL/api/admin"
+expect "page admin : compte normal"     403 -b "$JAR" "$URL/api/admin"
+expect "rôle d'un compte normal"        200 -b "$JAR" "$URL/api/me"
+contains "role user"                    '"role":"user"'
+JAR_ADMIN=$TMP/cookies_admin
+expect "inscription du compte admin"    201 -c "$JAR_ADMIN" -d 'username=alois&password=motdepasse1' "$URL/api/register"
+expect "rôle du compte admin"           200 -b "$JAR_ADMIN" "$URL/api/me"
+contains "role admin (admin_users)"     '"role":"admin"'
+expect "page admin : admin"             200 -b "$JAR_ADMIN" "$URL/api/admin"
+contains "contenu de la page"           "Espace admin"
+mime "page admin en HTML"               "text/html; charset=utf-8" -b "$JAR_ADMIN" "$URL/api/admin"
+header "page admin jamais mise en cache" "Cache-Control: no-store" -b "$JAR_ADMIN" "$URL/api/admin"
+expect "pas de copie statique (admin.html)" 404 "$URL/admin.html"
+expect "dossier pages/ non servi"       404 "$URL/pages/admin.html"
+
 echo "== plafond de clients simultanés ($MAX_CLIENTS connexions muettes, ~$((TIMEOUT + 1)) s)"
 IDLE=()
 for _ in $(seq "$MAX_CLIENTS"); do

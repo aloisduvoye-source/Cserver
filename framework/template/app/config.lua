@@ -27,4 +27,7 @@ return {
     register_max_per_ip = 5,        -- comptes créés par IP...
     register_window = 3600,         -- ...sur cette durée en secondes
     cookie_secure = true,
+
+    -- Administration (lu par app/routes/admin.lua) : comptes qui ont le rôle admin
+    admin_users = {},
 }

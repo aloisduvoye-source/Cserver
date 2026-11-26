@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>Admin — Cserver</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/css/commun.css">
+</head>
+<body>
+    <!-- Page servie par GET /api/admin (app/routes/admin.lua), seulement au rôle admin.
+         Elle n'est pas dans www/ : le serveur C l'enverrait à n'importe qui.
+         Liens absolus (/css/...) : l'adresse de la page est /api/admin. -->
+    <header class="barre">
+        <nav class="barre-contenu">
+            <a class="logo" href="/"><span class="logo-signe">C</span>server</a>
+            <div class="liens">
+                <a href="/">Accueil</a>
+                <a href="/livre.html">Livre d'or</a>
+                <a href="/about.html">À propos</a>
+                <a id="lien-compte" class="pilule" href="/connexion.html">Connexion</a>
+                <button id="theme" class="bouton-theme" type="button" aria-label="Changer de thème">◐</button>
+            </div>
+        </nav>
+    </header>
+
+    <main class="page">
+        <p class="surtitre">Administration</p>
+        <h1>Espace admin</h1>
+        <p>Cette page n'est envoyée qu'aux comptes qui ont le rôle admin.</p>
+    </main>
+
+    <footer class="pied">
+        <div class="pied-contenu">
+            <img src="/img/btw.jpeg" alt="" width="40" height="40">
+            <p>Servi par Cserver · <a href="/">accueil</a> · <a href="/about.html">à propos</a></p>
+        </div>
+    </footer>
+
+    <script type="module" src="/js/commun.js"></script>
+</body>
+</html>

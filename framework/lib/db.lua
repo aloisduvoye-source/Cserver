@@ -122,8 +122,39 @@ local LIB_DIR = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$")
 
 local FRAMEWORK_SCHEMAS = { "schema/auth.sql" }
 
--- Applique les schémas du framework puis celui de l'application (config.schema_path).
--- Appelée une seule fois, au démarrage du serveur (init() dans app.lua)
+local function file_exists(path)
+    local f = io.open(path, "r")
+    if f then f:close() end
+    return f ~= nil
+end
+
+-- Migrations : modifications des tables existantes (ALTER TABLE...), que le schéma ne
+-- sait pas faire avec IF NOT EXISTS. Fichiers numérotés config.migrations_dir/001.sql,
+-- 002.sql... ; la base retient le numéro de la dernière appliquée (PRAGMA user_version).
+-- Chaque migration s'applique dans une transaction avec son numéro : tout ou rien.
+-- (pas de BEGIN/COMMIT dans les fichiers de migration : le framework s'en charge)
+local function migrate(conn)
+    local version = 0
+    for row in conn:nrows("PRAGMA user_version") do version = row.user_version end
+
+    while true do
+        local path = ("%s/%03d.sql"):format(config.migrations_dir, version + 1)
+        if not file_exists(path) then break end
+        local sql = "BEGIN;\n" .. read_file(path) .. "\nPRAGMA user_version = " .. (version + 1) .. ";\nCOMMIT;"
+        if conn:exec(sql) ~= sqlite3.OK then
+            local err = conn:errmsg()
+            conn:exec("ROLLBACK")
+            conn:close()
+            error(path .. ": " .. err)
+        end
+        version = version + 1
+        io.stderr:write(("migration %s appliquée\n"):format(path))
+    end
+end
+
+-- Applique les schémas du framework, celui de l'application (config.schema_path), puis
+-- les migrations de l'application. Appelée une seule fois, au démarrage du serveur
+-- (init() dans app.lua)
 function db.init()
     local conn = db.open()
     local function apply(path)
@@ -136,6 +167,7 @@ function db.init()
         apply(LIB_DIR .. "/" .. name)
     end
     apply(config.schema_path)
+    migrate(conn)
     conn:close()
 end
 

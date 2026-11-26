@@ -28,6 +28,7 @@ function account.register(req)
                                          username, auth.hash_password(password))
     if not created then http.fail(409, "nom d'utilisateur déjà pris") end
     auth.record_registration(ip)
+    require("routes.admin").sync_roles()   -- au cas où ce nom figure dans admin_users
 
     return 201, { username = username }, { ["Set-Cookie"] = auth.create_session(user_id) }
 end
@@ -60,7 +61,7 @@ end
 
 function account.me(req)
     local user = req:user() or http.fail(401, "non connecté")
-    return { username = user.username }
+    return { username = user.username, role = require("routes.admin").role(user.id) }
 end
 
 account.routes = {

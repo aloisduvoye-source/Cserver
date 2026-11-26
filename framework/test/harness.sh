@@ -95,11 +95,13 @@ contains() {
     else fail "$1 : « $2 » absent de — $(head -c 200 "$BODY")"; fi
 }
 
-# mime "description" "type attendu" URL
+# mime "description" "type attendu" [arguments curl...]
 mime() {
+    local desc=$1 expected=$2
+    shift 2
     local got
-    got=$(curl -s -o /dev/null -w '%{content_type}' --max-time 10 "$3")
-    if [ "$got" = "$2" ]; then ok "$1"; else fail "$1 : type attendu $2, reçu $got"; fi
+    got=$(curl -s -o /dev/null -w '%{content_type}' --max-time 10 "$@")
+    if [ "$got" = "$expected" ]; then ok "$desc"; else fail "$desc : type attendu $expected, reçu $got"; fi
 }
 
 # header "description" "Nom: début de la valeur" [arguments curl...] : en-tête présent dans la réponse
