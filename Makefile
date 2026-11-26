@@ -11,8 +11,11 @@ APP    ?= app
 # make new DIR=~/nouveauProjet : crée un projet (framework + application minimale)
 # make clean  : supprime le binaire
 
-server: framework/src/server.c
-	$(CC) $(CFLAGS) -o $@ $< $(LDLIBS)
+SRC     = $(wildcard framework/src/*.c)
+HEADERS = $(wildcard framework/src/*.h)
+
+server: $(SRC) $(HEADERS)
+	$(CC) $(CFLAGS) -o $@ $(SRC) $(LDLIBS)
 
 run: server
 	./server $(APP)

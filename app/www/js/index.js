@@ -55,7 +55,7 @@ racine.classList.add("js");
 // Chaque ligne : liste de [classe, texte] ; les lignes « invite » sont tapées lettre par lettre
 const lignes = [
     [["t-invite", "$ "], ["", "make run"]],
-    [["t-discret", "gcc -Wall -Wextra -O2 -o server framework/src/server.c -llua5.4"]],
+    [["t-discret", "gcc -Wall -Wextra -O2 -o server framework/src/*.c -llua5.4"]],
     [["t-ok", "listening on 127.0.0.1:8080"]],
     [["", "GET / "], ["t-ok", "200"]],
     [["", "GET /api/messages "], ["t-ok", "200"]],

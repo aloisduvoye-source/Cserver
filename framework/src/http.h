@@ -1,0 +1,32 @@
+#ifndef HTTP_H
+#define HTTP_H
+
+#include<stddef.h>
+
+// En-têtes de sécurité envoyés avec toutes les réponses (voir http.c)
+#define SECURITY_COUNT 4
+struct header { const char *name, *value; };
+extern const struct header security_headers[SECURITY_COUNT];
+
+// Les mêmes, sous forme de texte "Nom: valeur\r\n...", construit par init_security_block()
+extern char security_block[1024];
+void init_security_block(void);
+
+// write() peut n'envoyer qu'une partie des données : boucle jusqu'à tout envoyer.
+// Renvoie -1 si la connexion est perdue.
+int write_all(int fd, const void *data, size_t len);
+
+const char *status_text(int status);
+
+// Ajoute "Nom: valeur\r\n" à out (de taille size, déjà rempli sur *len octets).
+// -1 si le nom ou la valeur contient un retour à la ligne, ou si out est trop petit.
+int append_header(char *out, size_t size, size_t *len, const char *name, const char *value);
+
+void send_404(int client);
+void send_error(int client, int status, const char *text);
+void send_busy(int client);
+
+// Lit la requête du client et l'envoie vers Lua (/api/) ou les fichiers statiques
+void handle_client(int client, const char *ip);
+
+#endif

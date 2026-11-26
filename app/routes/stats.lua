@@ -2,18 +2,6 @@ local db = require("lib.db")
 
 local stats = {}
 
--- Dossier framework/, retrouvé à partir de l'emplacement de lib/db.lua dans package.path
-local FRAMEWORK = package.searchpath("lib.db", package.path):match("^(.*)/lib/db%.lua$")
-
-local function count_lines(path)
-    local file = io.open(path, "r")
-    if not file then return nil end
-    local n = 0
-    for _ in file:lines() do n = n + 1 end
-    file:close()
-    return n
-end
-
 -- GET /api/stats : chiffres du projet, mesurés à chaque appel
 function stats.get(req)
     -- Modules du framework chargés pour servir cette requête (lib.router, lib.db...)
@@ -23,7 +11,8 @@ function stats.get(req)
     end
 
     return {
-        lignes_c = count_lines(FRAMEWORK .. "/src/server.c"),
+        -- Comptées par le serveur C au démarrage (fichiers .c et .h de framework/src/)
+        lignes_c = cserver.source_lines,
         modules_lua = modules,
         comptes = db.query_one("SELECT count(*) AS n FROM users").n,
         messages = db.query_one("SELECT count(*) AS n FROM messages").n,

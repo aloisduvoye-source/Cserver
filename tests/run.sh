@@ -116,7 +116,7 @@ expect "autre IP non bloquée"           201 -H 'X-Forwarded-For: 198.51.100.21'
 
 echo "== statistiques"
 expect "GET /api/stats"                 200 "$URL/api/stats"
-contains "lignes de C comptées"         "\"lignes_c\":$(wc -l < "$ROOT/framework/src/server.c")"
+contains "lignes de C comptées"         "\"lignes_c\":$(cat "$ROOT"/framework/src/*.[ch] | wc -l)"
 contains "modules Lua comptés"          '"modules_lua":'
 contains "comptes comptés (alice, bob, 5 spam, autre)" '"comptes":8'
 expect "méthode non prévue"             405 -X POST "$URL/api/stats"

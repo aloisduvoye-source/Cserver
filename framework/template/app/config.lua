@@ -4,7 +4,7 @@
 -- autres dès la requête suivante (une erreur dans ces dernières fait répondre 500 aux routes
 -- /api/ tant qu'elle n'est pas corrigée).
 return {
-    -- Serveur (lu par framework/src/server.c)
+    -- Serveur (lu par framework/src/config.c)
     port = 8080,                    -- penser au Caddyfile s'il est utilisé
     bind_address = "127.0.0.1",     -- "0.0.0.0" pour accepter les autres machines (sans Caddy)
     max_clients = 100,              -- connexions traitées en même temps, au-delà : 503

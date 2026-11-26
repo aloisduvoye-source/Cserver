@@ -6,7 +6,8 @@ Un petit serveur HTTP écrit en C qui sert les fichiers de `www/` et délègue l
 
 ```
 framework/       réutilisable d'un projet à l'autre
-  src/server.c   moteur C : sockets, fork, timeouts, fichiers statiques, appel de Lua
+  src/           moteur C : main.c (accept, fork), http.c (requête, réponses), static.c (fichiers),
+                 lua_bridge.c (appel de Lua), config.c (config.lua), log.c (journal)
   lib/           framework Lua : routeur, db, auth, config, json, check, http, util
   lib/schema/    tables du framework (comptes, sessions), créées au démarrage
   test/          mécanique des tests de bout en bout (harness.sh)
