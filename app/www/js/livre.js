@@ -23,13 +23,14 @@ async function charger() {
 async function verifierCompte() {
     const zone = document.getElementById("compte");
     const lien = document.createElement("a");
-    lien.href = "/compte.html";
 
     const user = await utilisateurConnecte();
     if (user) {
+        lien.href = "/compte.html";
         lien.textContent = "mon compte";
         zone.replaceChildren(`Connecté en tant que ${user.username} (`, lien, ")");
     } else {
+        lien.href = "/connexion.html";
         lien.textContent = "Connecte-toi";
         zone.replaceChildren(lien, " pour écrire un message.");
     }

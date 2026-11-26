@@ -1,8 +1,6 @@
-import { utilisateurConnecte, brancherFormulaire, post } from "/js/api.js";
+import { utilisateurConnecte, post } from "/js/api.js";
 
-const statut = document.getElementById("statut");
-
-// Affiche le bloc « connecté » ou les formulaires selon /api/me
+// Affiche le bloc « connecté » ou les liens vers connexion / inscription
 async function afficher() {
     const user = await utilisateurConnecte();
     document.getElementById("connecte").hidden = !user;
@@ -12,12 +10,8 @@ async function afficher() {
     }
 }
 
-brancherFormulaire(document.getElementById("login"), "/api/login", statut, afficher);
-brancherFormulaire(document.getElementById("register"), "/api/register", statut, afficher);
-
 document.getElementById("logout").addEventListener("click", async () => {
     await post("/api/logout");
-    statut.textContent = "";
     afficher();
 });
 

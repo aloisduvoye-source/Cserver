@@ -7,6 +7,12 @@ export async function utilisateurConnecte() {
     return res.ok ? res.json() : null;
 }
 
+// Pour les pages réservées aux visiteurs (connexion, inscription) : si on est déjà
+// connecté, on part directement vers url
+export async function redirigerSiConnecte(url) {
+    if (await utilisateurConnecte()) location.replace(url);
+}
+
 // POST simple, sans corps ou avec un corps déjà préparé
 export function post(url, body) {
     return fetch(url, { method: "POST", body });

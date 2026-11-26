@@ -15,23 +15,9 @@
         <p><button id="logout">se déconnecter</button></p>
     </div>
 
-    <div id="anonyme" hidden>
-        <h2>connexion</h2>
-        <form id="login">
-            <p><input name="username" placeholder="nom d'utilisateur" autocomplete="username" required></p>
-            <p><input name="password" type="password" placeholder="mot de passe" autocomplete="current-password" required></p>
-            <p><button type="submit">se connecter</button></p>
-        </form>
-
-        <h2>inscription</h2>
-        <form id="register">
-            <p><input name="username" placeholder="nom d'utilisateur (3 à 32 caractères)" minlength="3" maxlength="32" pattern="[A-Za-z0-9_\-]+" autocomplete="username" required></p>
-            <p><input name="password" type="password" placeholder="mot de passe (8 caractères minimum)" minlength="8" maxlength="128" autocomplete="new-password" required></p>
-            <p><button type="submit">créer le compte</button></p>
-        </form>
-    </div>
-
-    <p id="statut"></p>
+    <p id="anonyme" hidden>
+        Tu n'es pas connecté : <a href="/connexion.html">connexion</a> ou <a href="/inscription.html">inscription</a>.
+    </p>
 
     <p><a href="/livre.html">livre d'or</a> - <a href="/">back</a></p>
     <script type="module" src="/js/compte.js"></script>
