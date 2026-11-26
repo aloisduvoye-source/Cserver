@@ -1,6 +1,7 @@
 -- Routes du livre d'or : /api/messages
 local util = require("lib.util")
 local db = require("lib.db")
+local auth = require("lib.auth")
 
 local messages = {}
 
@@ -16,15 +17,21 @@ function messages.list(req)
     return util.json(200, "[" .. table.concat(items, ",") .. "]")
 end
 
--- POST /api/messages : enregistre un message (champs nom et message)
+-- POST /api/messages : enregistre un message (champ message), signé du compte connecté
 function messages.create(req)
-    local form = util.parse_form(req.body)
-
-    if not form.nom or form.nom == "" or not form.message or form.message == "" then
-        return util.text(400, "nom et message obligatoires")
+    local user = auth.current_user(req)
+    if not user then
+        return util.text(401, "connecte-toi pour poster un message")
     end
-    if #form.nom > 100 or #form.message > 2000 then
-        return util.text(400, "nom ou message trop long")
+
+    local form = util.parse_form(req.body)
+    form.nom = user.username
+
+    if not form.message or form.message == "" then
+        return util.text(400, "message obligatoire")
+    end
+    if #form.message > 2000 then
+        return util.text(400, "message trop long")
     end
 
     local conn = db.open()

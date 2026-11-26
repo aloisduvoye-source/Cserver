@@ -4,6 +4,7 @@ local sqlite3 = require("lsqlite3")
 local db = {}
 
 db.DONE = sqlite3.DONE
+db.CONSTRAINT = sqlite3.CONSTRAINT   -- violation de contrainte (ex. UNIQUE)
 
 local DB_PATH = "db/data.db"
 local SCHEMA_PATH = "db/schema.sql"

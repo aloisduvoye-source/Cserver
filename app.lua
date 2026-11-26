@@ -5,6 +5,7 @@
 local util = require("lib.util")
 local db = require("lib.db")
 local messages = require("routes.messages")
+local account = require("routes.auth")
 
 function init()
     db.init()
@@ -13,6 +14,10 @@ end
 -- Table des routes : chemin -> { MÉTHODE = fonction(req) }
 local routes = {
     ["/api/messages"] = { GET = messages.list, POST = messages.create },
+    ["/api/register"] = { POST = account.register },
+    ["/api/login"]    = { POST = account.login },
+    ["/api/logout"]   = { POST = account.logout },
+    ["/api/me"]       = { GET = account.me },
 }
 
 function handle(req)

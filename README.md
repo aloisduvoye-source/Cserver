@@ -9,6 +9,8 @@ sudo apt install build-essential                          # gcc
 sudo apt install caddy                                    # HTTPS (reverse proxy)
 sudo apt install liblua5.4-dev luarocks libsqlite3-dev    # Lua + SQLite
 sudo luarocks --lua-version 5.4 install lsqlite3          # SQLite depuis Lua
+sudo apt install libargon2-dev                            # hachage des mots de passe
+sudo luarocks --lua-version 5.4 install argon2            # Argon2 depuis Lua
 ```
 
 ## Compiler et lancer

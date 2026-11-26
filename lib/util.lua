@@ -30,12 +30,40 @@ function util.json_string(s)
 end
 
 -- Raccourcis pour les réponses : return util.text(404, "inconnu")
-function util.text(status, body)
-    return status, { ["Content-Type"] = "text/plain" }, body
+-- extra (facultatif) : en-têtes supplémentaires, ex. { ["Set-Cookie"] = "..." }
+local function response(status, content_type, body, extra)
+    local headers = { ["Content-Type"] = content_type }
+    for k, v in pairs(extra or {}) do headers[k] = v end
+    return status, headers, body
 end
 
-function util.json(status, body)
-    return status, { ["Content-Type"] = "application/json" }, body
+function util.text(status, body, extra)
+    return response(status, "text/plain; charset=utf-8", body, extra)
+end
+
+function util.json(status, body, extra)
+    return response(status, "application/json", body, extra)
+end
+
+-- "a=1; session=abc" -> { a = "1", session = "abc" }
+function util.parse_cookies(header)
+    local cookies = {}
+    for name, value in (header or ""):gmatch("([^=;%s]+)=([^;]*)") do
+        cookies[name] = value
+    end
+    return cookies
+end
+
+-- Adresse du visiteur. Derrière Caddy, req.ip vaut 127.0.0.1 et la vraie adresse
+-- est la dernière entrée de X-Forwarded-For (celle ajoutée par Caddy). On ne lit
+-- cet en-tête que pour les connexions locales : un client distant pourrait l'inventer.
+function util.client_ip(req)
+    local forwarded = req.headers["x-forwarded-for"]
+    if req.ip == "127.0.0.1" and forwarded then
+        local last = forwarded:match("([^,%s]+)%s*$")
+        if last then return last end
+    end
+    return req.ip
 end
 
 return util
