@@ -1,101 +1,67 @@
 -- Routes d'authentification : /api/register, /api/login, /api/logout, /api/me
-local util = require("lib.util")
 local db = require("lib.db")
 local auth = require("lib.auth")
+local check = require("lib.check")
+local http = require("lib.http")
+local util = require("lib.util")
 
-local routes = {}
+local account = {}
 
+local USERNAME_RULE = "nom d'utilisateur : 3 à 32 caractères parmi lettres, chiffres, _ et -"
 -- Message identique pour « compte inconnu » et « mauvais mot de passe »
 local BAD_CREDENTIALS = "nom d'utilisateur ou mot de passe incorrect"
 
-local function user_json(user)
-    return '{"username":' .. util.json_string(user.username) .. '}'
-end
-
-local function find_user(username)
-    local conn = db.open()
-    local stmt = conn:prepare("SELECT id, username, password_hash FROM users WHERE username = ?")
-    stmt:bind_values(username)
-    local user = nil
-    for row in stmt:nrows() do user = row end
-    stmt:finalize(); conn:close()
-    return user
-end
-
 -- POST /api/register : username, password -> crée le compte et connecte
-function routes.register(req)
-    local form = util.parse_form(req.body)
-    local username, password = form.username or "", form.password or ""
+function account.register(req)
+    local username = check.match(req.form.username, "username", "^[%w_%-]+$", USERNAME_RULE)
+    if #username < 3 or #username > 32 then http.fail(400, USERNAME_RULE) end
+    local password = check.text(req.form.password, "mot de passe", 8, 128)
 
-    if not username:match("^[%w_%-]+$") or #username < 3 or #username > 32 then
-        return util.text(400, "nom d'utilisateur : 3 à 32 caractères parmi lettres, chiffres, _ et -")
-    end
-    if #password < 8 or #password > 128 then
-        return util.text(400, "mot de passe : 8 à 128 caractères")
-    end
+    local created, user_id = db.try_exec("INSERT INTO users(username, password_hash) VALUES (?, ?)",
+                                         username, auth.hash_password(password))
+    if not created then http.fail(409, "nom d'utilisateur déjà pris") end
 
-    local hash = auth.hash_password(password)
-
-    local conn = db.open()
-    local stmt = conn:prepare("INSERT INTO users(username, password_hash) VALUES (?, ?)")
-    stmt:bind_values(username, hash)
-    local rc = stmt:step()
-    stmt:finalize()
-    local user_id = conn:last_insert_rowid()
-    conn:close()
-
-    if rc == db.CONSTRAINT then
-        return util.text(409, "nom d'utilisateur déjà pris")
-    end
-    if rc ~= db.DONE then
-        error("inscription: code " .. rc)
-    end
-
-    local cookie = auth.create_session(user_id)
-    return util.json(201, user_json({ username = username }), { ["Set-Cookie"] = cookie })
+    return 201, { username = username }, { ["Set-Cookie"] = auth.create_session(user_id) }
 end
 
 -- POST /api/login : username, password -> ouvre une session
-function routes.login(req)
+function account.login(req)
     local ip = util.client_ip(req)
     if auth.too_many_failures(ip) then
-        return util.text(429, "trop d'essais, réessaie dans quelques minutes")
+        http.fail(429, "trop d'essais, réessaie dans quelques minutes")
     end
 
-    local form = util.parse_form(req.body)
-    local username, password = form.username or "", form.password or ""
-    if #password > 128 then
-        return util.text(401, BAD_CREDENTIALS)
-    end
+    local username, password = req.form.username or "", req.form.password or ""
+    if #password > 128 then http.fail(401, BAD_CREDENTIALS) end
 
-    local user = find_user(username)
-    if not user then
-        auth.dummy_verify(password)
+    local user = db.query_one("SELECT id, username, password_hash FROM users WHERE username = ?", username)
+    -- Sans compte, on calcule quand même un hachage : même temps de réponse
+    local valid = user and auth.verify_password(user.password_hash, password)
+    if not user then auth.dummy_verify(password) end
+    if not valid then
         auth.record_failure(ip)
-        return util.text(401, BAD_CREDENTIALS)
-    end
-    if not auth.verify_password(user.password_hash, password) then
-        auth.record_failure(ip)
-        return util.text(401, BAD_CREDENTIALS)
+        http.fail(401, BAD_CREDENTIALS)
     end
 
-    local cookie = auth.create_session(user.id)
-    return util.json(200, user_json(user), { ["Set-Cookie"] = cookie })
+    return { username = user.username }, { ["Set-Cookie"] = auth.create_session(user.id) }
 end
 
 -- POST /api/logout : ferme la session et efface le cookie
-function routes.logout(req)
-    local cookie = auth.destroy_session(req)
-    return util.text(204, nil, { ["Set-Cookie"] = cookie })
+function account.logout(req)
+    return 204, nil, { ["Set-Cookie"] = auth.destroy_session(req) }
 end
 
 -- GET /api/me : utilisateur connecté, ou 401
-function routes.me(req)
-    local user = auth.current_user(req)
-    if not user then
-        return util.text(401, "non connecté")
-    end
-    return util.json(200, user_json(user))
+function account.me(req)
+    local user = req:user() or http.fail(401, "non connecté")
+    return { username = user.username }
 end
 
-return routes
+account.routes = {
+    ["/api/register"] = { POST = account.register },
+    ["/api/login"]    = { POST = account.login },
+    ["/api/logout"]   = { POST = account.logout },
+    ["/api/me"]       = { GET = account.me },
+}
+
+return account
