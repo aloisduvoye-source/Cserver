@@ -113,13 +113,26 @@ function db.transaction(fn)
     error(results[2], 0)
 end
 
--- Applique schema.sql. Appelée une seule fois, au démarrage du serveur (init() dans app.lua)
+-- Dossier de ce fichier (framework/lib/), pour trouver les schémas du framework quel
+-- que soit le dossier de l'application
+local LIB_DIR = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$")
+
+local FRAMEWORK_SCHEMAS = { "schema/auth.sql" }
+
+-- Applique les schémas du framework puis celui de l'application (config.schema_path).
+-- Appelée une seule fois, au démarrage du serveur (init() dans app.lua)
 function db.init()
     local conn = db.open()
-    if conn:exec(read_file(config.schema_path)) ~= sqlite3.OK then
-        local err = conn:errmsg(); conn:close()
-        error("schema.sql: " .. err)
+    local function apply(path)
+        if conn:exec(read_file(path)) ~= sqlite3.OK then
+            local err = conn:errmsg(); conn:close()
+            error(path .. ": " .. err)
+        end
     end
+    for _, name in ipairs(FRAMEWORK_SCHEMAS) do
+        apply(LIB_DIR .. "/" .. name)
+    end
+    apply(config.schema_path)
     conn:close()
 end
 
