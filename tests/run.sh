@@ -114,6 +114,13 @@ done
 expect "6e compte depuis la même IP"    429 -H 'X-Forwarded-For: 198.51.100.20' -d 'username=spam6&password=motdepasse1' "$URL/api/register"
 expect "autre IP non bloquée"           201 -H 'X-Forwarded-For: 198.51.100.21' -d 'username=autre&password=motdepasse1' "$URL/api/register"
 
+echo "== statistiques"
+expect "GET /api/stats"                 200 "$URL/api/stats"
+contains "lignes de C comptées"         "\"lignes_c\":$(wc -l < "$ROOT/framework/src/server.c")"
+contains "modules Lua comptés"          '"modules_lua":'
+contains "comptes comptés (alice, bob, 5 spam, autre)" '"comptes":8'
+expect "méthode non prévue"             405 -X POST "$URL/api/stats"
+
 echo "== plafond de clients simultanés ($MAX_CLIENTS connexions muettes, ~$((TIMEOUT + 1)) s)"
 IDLE=()
 for _ in $(seq "$MAX_CLIENTS"); do

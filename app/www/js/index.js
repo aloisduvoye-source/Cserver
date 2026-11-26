@@ -6,8 +6,20 @@ const attendre = (ms) => new Promise((r) => setTimeout(r, reduireAnimations ? 0 
 const racine = document.documentElement;
 
 // ---------- Apparition au défilement et compteurs ----------
-function animerCompteur(el) {
-    const cible = Number(el.dataset.compteur);
+// Les chiffres viennent de /api/stats ; la requête part tout de suite, les compteurs
+// s'animent quand leur bloc devient visible
+const statsPromesse = fetch("/api/stats").then((res) => res.json()).catch(() => null);
+
+async function animerStats(zone) {
+    const stats = await statsPromesse;
+    for (const el of zone.querySelectorAll("[data-stat]")) {
+        const valeur = stats?.[el.dataset.stat];
+        if (typeof valeur !== "number") { el.textContent = "–"; continue; }
+        animerCompteur(el, valeur);
+    }
+}
+
+function animerCompteur(el, cible) {
     if (reduireAnimations || cible === 0) { el.textContent = cible; return; }
     const debut = performance.now();
     const duree = 1200;
@@ -23,7 +35,7 @@ const observateur = new IntersectionObserver((entrees) => {
     for (const entree of entrees) {
         if (!entree.isIntersecting) continue;
         entree.target.classList.add("visible");
-        entree.target.querySelectorAll("[data-compteur]").forEach(animerCompteur);
+        animerStats(entree.target);
         observateur.unobserve(entree.target);
     }
 }, { threshold: 0.15 });
@@ -32,7 +44,7 @@ const observateur = new IntersectionObserver((entrees) => {
 for (const el of document.querySelectorAll(".reveler")) {
     if (el.getBoundingClientRect().top < innerHeight) {
         el.classList.add("visible");
-        el.querySelectorAll("[data-compteur]").forEach(animerCompteur);
+        animerStats(el);
     } else {
         observateur.observe(el);
     }
@@ -110,7 +122,8 @@ function afficherEntetes(res) {
 }
 
 function afficherMessages(messages) {
-    document.getElementById("direct-total").textContent = messages.length;
+    // La liste est limitée à 100 : le total exact vient de /api/stats
+    document.getElementById("direct-total").textContent = messages.length >= 100 ? "100+" : messages.length;
     const liste = document.getElementById("direct-messages");
     liste.replaceChildren();
     for (const m of messages.slice(0, 3)) {
@@ -134,6 +147,8 @@ async function chargerDirect() {
     const res = await fetch("/api/messages");
     afficherEntetes(res);
     afficherMessages(await res.json());
+    const stats = await statsPromesse;
+    if (stats) document.getElementById("direct-total").textContent = stats.messages;
 }
 
 // ---------- Trajet d'une requête ----------

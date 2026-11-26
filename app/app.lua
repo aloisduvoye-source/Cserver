@@ -8,7 +8,8 @@ local db = require("lib.db")
 
 local routes = router.merge(
     require("routes.messages").routes,
-    require("routes.auth").routes
+    require("routes.auth").routes,
+    require("routes.stats").routes
 )
 
 function init()
