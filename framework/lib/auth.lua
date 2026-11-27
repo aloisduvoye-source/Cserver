@@ -18,17 +18,9 @@ local ARGON2_OPTIONS = {
     parallelism = 1,
 }
 
--- n octets aléatoires du noyau, en hexadécimal (2n caractères)
-local function random_hex(n)
-    local f = assert(io.open("/dev/urandom", "rb"))
-    local bytes = f:read(n)
-    f:close()
-    return (bytes:gsub(".", function(c) return string.format("%02x", c:byte()) end))
-end
-
 -- Renvoie une chaîne "$argon2id$v=19$m=...,t=...,p=...$sel$hash" à stocker telle quelle
 function auth.hash_password(password)
-    local hash, err = argon2.hash_encoded(password, random_hex(16), ARGON2_OPTIONS)
+    local hash, err = argon2.hash_encoded(password, util.random_hex(16), ARGON2_OPTIONS)
     if not hash then error("argon2: " .. err) end
     -- Le module renvoie la chaîne avec l'octet nul de fin du C : on le retire
     return (hash:gsub("%z+$", ""))
@@ -48,7 +40,7 @@ end
 
 -- -> en-tête Set-Cookie
 function auth.create_session(user_id)
-    local token = random_hex(32)
+    local token = util.random_hex(32)
     local now = os.time()
     db.exec("DELETE FROM sessions WHERE expires <= ?", now)
     db.exec("INSERT INTO sessions(token, user_id, expires) VALUES (?, ?, ?)",

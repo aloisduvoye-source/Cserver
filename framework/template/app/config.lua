@@ -17,6 +17,10 @@ return {
     lua_timeout = 10,               -- secondes d'exécution au plus pour une route Lua (sinon 500)
     preload = false,                -- true en production : Lua chargé une fois, avant les fork()
                                     -- (plus rapide, mais redémarrer pour prendre en compte le code)
+    max_upload = 10 * 1024 * 1024,  -- octets d'un envoi de fichier, au-delà : 413 ; seulement vers
+                                    -- une route qui déclare upload = { ... } (lib/router.lua)
+    upload_min_rate = 16 * 1024,    -- octets/s : un envoi a timeout + taille / upload_min_rate s
+    upload_dir = "uploads",         -- fichiers rangés par lib/upload.lua (aussi lu par les routes)
 
     -- Pages protégées (lu par les routes) : jamais servies par le C, seulement par une route
     -- Lua après vérification (ex. app/routes/admin.lua)

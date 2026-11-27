@@ -140,6 +140,7 @@ int main(int argc, char **argv){
 	if (get_key != NULL){
 		exit(print_config(get_key) == 0 ? 0 : 1);
 	}
+	clean_upload_tmp();
 	children = calloc(cfg.max_clients, sizeof(pid_t));
 	if (children == NULL){
 		perror("calloc");

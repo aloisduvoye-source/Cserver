@@ -55,6 +55,7 @@ CONF_TEST=$ROOT/tests/config_test.lua
 # Valeurs réellement utilisées par le serveur (config + valeurs par défaut)
 get() { "$SERVER" --get "$1" "$TMP/app"; }
 PORT=$(get port) || { echo "config.lua invalide" >&2; exit 2; }
+rm -rf -- "$TMP/app/$(get upload_dir)"   # fichiers envoyés : la copie part de zéro, comme la base
 MAX_CLIENTS=$(get max_clients)
 TIMEOUT=$(get timeout)
 MAX_REQUEST=$(get max_request)
@@ -127,7 +128,7 @@ header() {
 finish() {
     echo "== journal du serveur"
     local erreurs
-    erreurs=$(grep -E '^(handle\(\)|init\(\)|app\.lua):' "$TMP/server.log" | grep -Ev "${IGNORED_ERRORS:-^$}")
+    erreurs=$(grep -E '^(handle\(\)|accept_upload\(\)|init\(\)|app\.lua):' "$TMP/server.log" | grep -Ev "${IGNORED_ERRORS:-^$}")
     if [ -n "$erreurs" ]; then
         fail "erreurs Lua dans le journal :"
         echo "$erreurs" | sed 's/^/         /'

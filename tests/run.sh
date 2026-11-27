@@ -197,6 +197,64 @@ header "page admin jamais mise en cache" "Cache-Control: no-store" -b "$JAR_ADMI
 expect "pas de copie statique (admin.html)" 404 "$URL/admin.html"
 expect "dossier private/ non servi"     404 "$URL/private/admin.html"
 
+echo "== envoi de fichiers (framework)"
+UP=$TMP/app/$(get upload_dir)
+# Route de test ajoutée à la copie : renvoie ce que le routeur a décodé
+cat > "$TMP/app/routes/test_upload.lua" <<'EOF'
+return { routes = { ["/api/test_upload"] = {
+    POST = function(req)
+        local f = req.files.f or req.file
+        return { champ = req.form.champ, taille = f and f.size, nom = f and f.filename,
+                 type = f and f.type, debut = f and f:read(4), fin = f and f:read():sub(-4) }
+    end,
+    upload = { max_size = 5 * 1024 * 1024 },
+} } }
+EOF
+sed -i 's|^local routes = router.merge($|&\n    require("routes.test_upload").routes,|' "$TMP/app/app.lua"
+# multipart TAILLE : corps écrit à la main (frontière connue) dans $TMP/mp.bin, un champ texte
+# puis un fichier de TAILLE octets "aaa…FINZ"
+multipart() {
+    { printf -- '--XyZ\r\nContent-Disposition: form-data; name="champ"\r\n\r\nbonjour\r\n'
+      printf -- '--XyZ\r\nContent-Disposition: form-data; name="f"; filename="dossier/a.txt"\r\nContent-Type: text/plain\r\n\r\n'
+      head -c $(($1 - 4)) /dev/zero | tr '\0' a; printf 'FINZ'
+      printf -- '\r\n--XyZ--\r\n'; } > "$TMP/mp.bin"
+}
+envoi() { expect "$1" 200 -H 'Content-Type: multipart/form-data; boundary=XyZ' --data-binary @"$TMP/mp.bin" "$URL/api/test_upload"; }
+multipart 1000;  envoi "multipart en mémoire"
+contains "champ texte"                  '"champ":"bonjour"'
+contains "taille du fichier"            '"taille":1000'
+contains "nom sans dossier"             '"nom":"a.txt"'
+contains "fin exacte du fichier"        '"fin":"FINZ"'
+# Frontière (7 octets) lue par morceaux de 64 Ko : à cheval sur deux morceaux, juste avant, juste après
+for N in 65533 65529 65536 200000; do
+    multipart $N; envoi "multipart reçu dans un fichier ($N octets)"
+    contains "  taille $N et fin exacte"  "\"taille\":$N"
+    contains "  dernier octet"              '"fin":"FINZ"'
+done
+head -c 300000 /dev/zero | tr '\0' b > "$TMP/brut.bin"
+expect "corps brut (req.file)"          200 -H 'Content-Type: application/octet-stream' --data-binary @"$TMP/brut.bin" "$URL/api/test_upload"
+contains "taille du corps brut"         '"taille":300000'
+expect "multipart sans frontière"       400 -H 'Content-Type: multipart/form-data' --data-binary 'x' "$URL/api/test_upload"
+expect "multipart tronqué"              400 -H 'Content-Type: multipart/form-data; boundary=XyZ' --data-binary $'--XyZ\r\nContent-Disposition: form-data; name="a"\r\n\r\nsans fin' "$URL/api/test_upload"
+head -c 6000000 /dev/zero > "$TMP/6mo.bin"
+expect "au-delà de max_size de la route" 413 --data-binary @"$TMP/6mo.bin" "$URL/api/test_upload"
+head -c 11000000 /dev/zero > "$TMP/11mo.bin"
+expect "au-delà de max_upload : 413 sans Lua" 413 --data-binary @"$TMP/11mo.bin" "$URL/api/test_upload"
+expect "gros corps vers une route sans upload" 413 --data-binary @"$TMP/brut.bin" "$URL/api/messages"
+expect "gros corps vers un fichier statique" 413 --data-binary @"$TMP/brut.bin" "$URL/index.html"
+DEBUT=$(date +%s%N)
+expect "Expect: 100-continue"           200 -H 'Expect: 100-continue' --expect100-timeout 3 -H 'Content-Type: application/octet-stream' --data-binary @"$TMP/brut.bin" "$URL/api/test_upload"
+MS=$(( ($(date +%s%N) - DEBUT) / 1000000 ))
+[ "$MS" -lt 2000 ] && ok "  100 Continue envoyé (${MS} ms)" || fail "100 Continue : curl a attendu (${MS} ms)"
+# Envoi qui s'arrête en route : coupé (408) après timeout + taille / upload_min_rate
+DEBUT=$(date +%s)
+REPONSE=$(timeout $((TIMEOUT + 8)) bash -c "exec 3<>/dev/tcp/localhost/$PORT
+{ printf 'POST /api/test_upload HTTP/1.1\r\nHost: x\r\nContent-Length: 200000\r\n\r\n'; head -c 100000 /dev/zero; } >&3
+cat <&3" 2>/dev/null | head -1 | cut -d' ' -f2)
+DUREE=$(( $(date +%s) - DEBUT ))
+[ "$REPONSE" = "408" ] && ok "envoi interrompu coupé (408 après ${DUREE} s)" || fail "envoi interrompu : « $REPONSE » après ${DUREE} s"
+[ -z "$(ls -A "$UP/.tmp" 2>/dev/null)" ] && ok "aucun corps temporaire laissé" || fail "corps temporaires restés : $(ls "$UP/.tmp")"
+
 echo "== corrections de l'audit"
 # Requête brute (octets exacts) sur une connexion : affiche toute la réponse
 raw() { timeout 10 bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT; printf '%s' \"\$1\" >&3; cat <&3" _ "$1"; }
@@ -283,6 +341,7 @@ echo "== preload (Lua chargé une fois avant les fork)"
 command cp -r "$TMP/app" "$TMP/app3" && rm -f "$TMP"/app3/db/*.db*
 PORT3=$((PORT + 2)); URL3=http://localhost:$PORT3
 sed -i "s/^config.port = .*/config.port = $PORT3\nconfig.preload = true/" "$TMP/app3/config.lua"
+mkdir -p "$TMP/app3/uploads/.tmp" && touch "$TMP/app3/uploads/.tmp/upload-abandonne"
 "$SERVER" "$TMP/app3" > "$TMP/server3.log" 2>&1 &
 PID3=$!
 for _ in $(seq 50); do ss -ltn | grep -q ":$PORT3 " && break; sleep 0.1; done
@@ -291,6 +350,7 @@ expect "preload : route publique"       200 "$URL3/api/stats"
 JAR3=$TMP/cookies3
 expect "preload : inscription"          201 -c "$JAR3" -d 'username=prechargee&password=motdepasse1' "$URL3/api/register"
 expect "preload : session"              200 -b "$JAR3" "$URL3/api/me"
+[ ! -e "$TMP/app3/uploads/.tmp/upload-abandonne" ] && ok "preload : corps abandonné supprimé au démarrage" || fail "corps abandonné toujours là"
 N=$(for i in $(seq 20); do curl -s -o /dev/null -w '%{http_code}\n' -b "$JAR3" -d "message=p$i" "$URL3/api/messages" & done; wait)
 [ "$(grep -c '^201$' <<< "$N")" = 20 ] && ok "preload : 20 écritures simultanées" || fail "preload : écritures simultanées ($(grep -c '^201$' <<< "$N")/20)"
 echo 'return { routes = {} }' > "$TMP/app3/routes/stats.lua"

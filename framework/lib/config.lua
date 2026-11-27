@@ -15,12 +15,15 @@ local defaults = {
     cookie_secure = true,
     -- Comptes et sessions (lib/auth.lua) : crée leurs tables au démarrage
     auth = false,
+    -- Fichiers envoyés (lib/upload.lua), aussi lu par le C (corps en cours dans upload_dir/.tmp)
+    upload_dir = "uploads",
 }
 
 local server_keys = {
     port = true, bind_address = true, max_clients = true, max_request = true,
     timeout = true, backlog = true, webmedia = true,
     keepalive_timeout = true, keepalive_max = true, lua_timeout = true, preload = true,
+    max_upload = true, upload_min_rate = true,
 }
 
 local config = {}

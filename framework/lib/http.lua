@@ -30,6 +30,15 @@ function http.json(status, body, extra)
     return typed(status, "application/json", body, extra)
 end
 
+-- Fichier path (relatif au dossier de l'application) : lu et envoyé par le C, par morceaux,
+-- avec Last-Modified et 304, comme un fichier statique. Type déduit de l'extension, sauf
+-- Content-Type dans headers. Ne jamais construire path avec une valeur du client non vérifiée.
+function http.file(path, headers)
+    local all = { ["X-Send-File"] = path }
+    for k, v in pairs(headers or {}) do all[k] = v end
+    return http.response(200, nil, all)
+end
+
 -- Interrompt la route : le routeur répond status et message (pas besoin de return)
 function http.fail(status, message)
     error(setmetatable({ status = status, message = message or "" }, HttpError), 0)

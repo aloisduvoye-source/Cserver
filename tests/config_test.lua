@@ -9,6 +9,9 @@ return {
     keepalive_timeout = 2,
     keepalive_max = 100,
     lua_timeout = 2,
+    max_upload = 10 * 1024 * 1024,
+    upload_min_rate = 1024 * 1024,  -- élevé : l'envoi interrompu est coupé après timeout seulement
+    upload_dir = "uploads",
 
     -- Authentification
     session_duration = 7 * 24 * 3600,

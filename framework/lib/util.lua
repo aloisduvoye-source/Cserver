@@ -25,6 +25,14 @@ function util.parse_cookies(header)
     return cookies
 end
 
+-- n octets aléatoires du noyau, en hexadécimal (2n caractères) : jetons, noms de fichiers
+function util.random_hex(n)
+    local f = assert(io.open("/dev/urandom", "rb"))
+    local bytes = f:read(n)
+    f:close()
+    return (bytes:gsub(".", function(c) return string.format("%02x", c:byte()) end))
+end
+
 -- Derrière un reverse proxy (nginx, Caddy...) : dernière entrée de X-Forwarded-For, lue seulement si la connexion est locale
 -- (un client distant pourrait l'inventer)
 function util.client_ip(req)

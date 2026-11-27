@@ -1,4 +1,5 @@
--- Appelés par le C : init() au démarrage, handle(req) pour chaque requête /api/
+-- Appelés par le C : init() au démarrage, handle(req) pour chaque requête /api/,
+-- accept_upload(req) avant de recevoir un corps plus gros que max_request (envoi de fichier)
 local router = require("lib.router")
 local db = require("lib.db")
 
@@ -12,4 +13,8 @@ end
 
 function handle(req)
     return router.handle(routes, req)
+end
+
+function accept_upload(req)
+    return router.accept_upload(routes, req)
 end

@@ -14,6 +14,9 @@ struct config {
 	int keepalive_max;       // requêtes par connexion
 	int lua_timeout;         // secondes d'exécution d'une route Lua, au-delà : 500
 	int preload;             // 1 : Lua chargé une fois avant les fork() (production)
+	int max_upload;          // octets d'un corps reçu dans un fichier (envoi de fichier), 0 : aucun
+	int upload_min_rate;     // octets/s : délai d'un envoi = timeout + taille / upload_min_rate
+	char upload_dir[256];    // fichiers envoyés ; corps en cours de réception dans upload_dir/.tmp
 };
 
 extern struct config cfg;

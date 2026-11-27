@@ -1,7 +1,15 @@
 -- Une route est une fonction(req). req : form, params (/:id), query, query_string, cookies,
--- req:user(), req:require_user() (401 sinon). Elle renvoie body, ou status, body[, headers],
--- ou http.response/redirect/text/json(...). Table -> JSON, chaîne -> texte.
+-- files et file (fichiers envoyés : voir lib/upload.lua), req:user(), req:require_user() (401
+-- sinon). Elle renvoie body, ou status, body[, headers], ou http.response/redirect/text/json/
+-- file(...). Table -> JSON, chaîne -> texte.
 -- http.fail(status, message) interrompt la route depuis n'importe où.
+--
+-- Envoi de fichiers : la route le déclare à côté de ses méthodes,
+--   ["/api/photos"] = { POST = photos.create,
+--                       upload = { max_size = 2 * 1024 * 1024, check = function(req) req:require_user() end } }
+-- Un corps plus gros que max_request n'est reçu (dans un fichier, jusqu'à max_upload) que
+-- vers une telle route, et seulement si check(req) n'a pas interrompu : vérifié AVANT de
+-- recevoir le corps (app.lua : accept_upload). check et max_size valent aussi pour les petits.
 local http = require("lib.http")
 local json = require("lib.json")
 local util = require("lib.util")
@@ -23,17 +31,42 @@ function Request:require_user()
     return self:user() or http.fail(401, "connexion requise")
 end
 
-local function prepare(req)
-    local content_type = (req.headers["content-type"] or ""):lower()
-    if content_type == "" or content_type:find("application/x-www-form-urlencoded", 1, true) then
-        req.form = util.parse_form(req.body)
-    else
-        req.form = {}
-    end
+-- Ce qui ne dépend pas du corps (disponible aussi dans accept_upload, avant le corps)
+local function prepare(req, params)
+    req.params = params
     req.query_string = req.query
     req.query = util.parse_form(req.query_string)
     req.cookies = util.parse_cookies(req.headers["cookie"])
+    req.body_size = req.body_size or tonumber(req.headers["content-length"]) or #req.body
+    req.form, req.files = {}, {}
     return setmetatable(req, Request)
+end
+
+local function parse_body(req)
+    local content_type = req.headers["content-type"] or ""
+    local lower = content_type:lower()
+    if req.body_file == nil and (lower == "" or lower:find("application/x-www-form-urlencoded", 1, true)) then
+        req.form = util.parse_form(req.body)
+    elseif req.body_file or #req.body > 0 then
+        -- à la demande : une route sans fichier ne charge pas lib.upload
+        req._release_body = require("lib.upload").parse(req, content_type)
+    end
+end
+
+local function size_text(n)
+    if n >= 1024 * 1024 then return ("%.4g Mo"):format(n / (1024 * 1024)) end
+    if n >= 1024 then return ("%.4g Ko"):format(n / 1024) end
+    return n .. " octets"
+end
+
+-- Garde d'une route qui accepte des fichiers (voir en haut du fichier)
+local function check_upload(route, req)
+    local spec = route.upload
+    if not spec then http.fail(413, "envoi de fichier non accepté ici") end
+    if spec.max_size and req.body_size > spec.max_size then
+        http.fail(413, "fichier trop gros (" .. size_text(spec.max_size) .. " au plus)")
+    end
+    if spec.check then spec.check(req) end
 end
 
 -- Tous les styles de retour -> status, en-têtes, corps (format attendu par le C)
@@ -156,21 +189,26 @@ local function private_cache(req, headers)
     return headers
 end
 
--- routes : { ["/api/x"] = { GET = fn }, ["/api/x/:id"] = { DELETE = fn }, ... }
-function router.handle(routes, req)
+-- Route et action pour req, ou nil et la réponse d'erreur (404, 405, 403)
+local function resolve(routes, req)
     local route, params = find(routes, req.path)
-    if not route then return finish(404, "inconnu") end
-    local action = route[req.method]
-    if not action then return finish(405, "methode non autorisee") end
-    if cross_site(req) then return finish(403, "requête venant d'un autre site refusée") end
+    if not route then return nil, params, { finish(404, "inconnu") } end
+    -- type : route.upload n'est pas une méthode
+    if type(route[req.method]) ~= "function" then return nil, params, { finish(405, "methode non autorisee") } end
+    if cross_site(req) then return nil, params, { finish(403, "requête venant d'un autre site refusée") } end
+    return route, params
+end
 
-    req = prepare(req)
-    req.params = params
-    local results = table.pack(xpcall(action, on_error, req))
+-- fn(req) protégé : http.fail -> réponse ; base refermée ensuite
+local function run(fn, req)
+    local results = table.pack(xpcall(fn, on_error, req))
     -- Seulement si lib.db a été chargé : un site sans base n'a pas besoin de SQLite
     local db = package.loaded["lib.db"]
     if db then db.close() end
+    return results
+end
 
+local function respond(req, results)
     local status, headers, body
     if results[1] then
         status, headers, body = finish(table.unpack(results, 2, results.n))
@@ -180,6 +218,33 @@ function router.handle(routes, req)
         error(results[2], 0)
     end
     return status, private_cache(req, headers), body
+end
+
+-- routes : { ["/api/x"] = { GET = fn }, ["/api/x/:id"] = { DELETE = fn }, ... }
+function router.handle(routes, req)
+    local route, params, refused = resolve(routes, req)
+    if not route then return table.unpack(refused) end
+
+    prepare(req, params)
+    local results = run(function()
+        if route.upload then check_upload(route, req) end
+        parse_body(req)
+        return route[req.method](req)
+    end, req)
+    if req._release_body then req._release_body() end
+    return respond(req, results)
+end
+
+-- Appelée par le C (accept_upload de app.lua) avant un corps trop gros pour la mémoire :
+-- req a les en-têtes et req.body_size, pas le corps. true : le C le reçoit, puis handle(req).
+function router.accept_upload(routes, req)
+    local route, params, refused = resolve(routes, req)
+    if not route then return table.unpack(refused) end
+
+    prepare(req, params)
+    local results = run(function() check_upload(route, req); return true end, req)
+    if results[1] and results[2] == true then return true end
+    return respond(req, results)
 end
 
 return router

@@ -5,6 +5,9 @@
 #include<unistd.h>
 #include<errno.h>
 #include<ctype.h>
+#include<limits.h>
+#include<dirent.h>
+#include<sys/stat.h>
 #include<sys/socket.h>
 #include<sys/time.h>
 #include<time.h>
@@ -189,6 +192,65 @@ static ssize_t read_before_deadline(int client, char *dst, size_t len){
 	return n;
 }
 
+// Avant de fermer sans avoir lu le corps : le noyau répondrait au reste par un RST, qui peut
+// effacer chez le client la réponse d'erreur pas encore lue. Jette ce qui arrive, 1 s au plus.
+static void drain(int client){
+	shutdown(client, SHUT_WR);
+	set_deadline(1);
+	char chunk[16384];
+	while (read_before_deadline(client, chunk, sizeof(chunk)) > 0){}
+}
+
+// Corps trop gros pour le tampon : écrit au fur et à mesure dans upload_dir/.tmp/upload-XXXXXX
+// (path), sans jamais être entier en mémoire. already : début du corps, déjà lu avec les
+// en-têtes. 0, un status d'erreur (408, 500), ou -1 si le client est parti.
+static int receive_to_file(int client, const char *already, size_t already_len, size_t length,
+                           char *path, size_t path_size){
+	snprintf(path, path_size, "%s/.tmp", cfg.upload_dir);
+	mkdir(cfg.upload_dir, 0750);   // échoue sans conséquence s'ils existent déjà
+	mkdir(path, 0750);
+	snprintf(path, path_size, "%s/.tmp/upload-XXXXXX", cfg.upload_dir);
+	int fd = mkstemp(path);   // nom unique, créé en exclusivité : pas de collision entre enfants
+	if (fd < 0){
+		perror("envoi de fichier : mkstemp");
+		return 500;
+	}
+
+	int status = 0;
+	if (write_all(fd, already, already_len) < 0) status = 500;
+	size_t received = already_len;
+	char chunk[65536];
+	while (status == 0 && received < length){
+		size_t want = length - received < sizeof(chunk) ? length - received : sizeof(chunk);
+		ssize_t n = read_before_deadline(client, chunk, want);   // jamais au-delà du corps
+		if (n == -2) status = 408;
+		else if (n <= 0) status = -1;
+		else if (write_all(fd, chunk, n) < 0) status = 500;
+		else received += n;
+	}
+	if (status == 500) perror("envoi de fichier : écriture");
+	close(fd);
+	if (status != 0) unlink(path);
+	return status;
+}
+
+void clean_upload_tmp(void){
+	char dir[PATH_MAX];
+	snprintf(dir, sizeof(dir), "%s/.tmp", cfg.upload_dir);
+	DIR *d = opendir(dir);
+	if (d == NULL) return;
+	struct dirent *entry;
+	while ((entry = readdir(d)) != NULL){
+		if (strncmp(entry->d_name, "upload-", 7) != 0) continue;
+		char file[PATH_MAX + 256];
+		snprintf(file, sizeof(file), "%s/%s", dir, entry->d_name);
+		unlink(file);
+	}
+	closedir(d);
+}
+
+static const char CONTINUE[] = "HTTP/1.1 100 Continue\r\n\r\n";
+
 // Lit le corps, répond, et met dans *consumed la taille de la requête (la suite du tampon est
 // déjà la requête suivante). -1 : fermer la connexion.
 static int process_request(int client, const char *ip, char *buf, size_t *total, size_t max,
@@ -231,29 +293,6 @@ static int process_request(int client, const char *ip, char *buf, size_t *total,
 			return -1;
 		}
 	}
-	if (content_length > max - header_size){
-		send_error(client, 413);
-		return -1;
-	}
-
-	// Lu même pour un fichier statique, sinon il serait pris pour la requête suivante
-	while (*total - header_size < content_length){
-		ssize_t n = read_before_deadline(client, buf + *total, header_size + content_length - *total);
-		if (n == -2){
-			send_error(client, 408);
-			return -1;
-		}
-		if (n <= 0) return -1;
-		*total += n;
-	}
-	*consumed = header_size + content_length;
-
-	// Gardée par défaut en HTTP/1.1, fermée par défaut en HTTP/1.0
-	const char *conn = find_header(headers, "Connection", &value_len);
-	int wanted = strcmp(version, "HTTP/1.1") == 0
-		? !(conn != NULL && has_token(conn, value_len, "close"))
-		: (conn != NULL && has_token(conn, value_len, "keep-alive"));
-	set_keep_alive(wanted && !last);
 
 	// Sépare la query string : "/page?x=1" -> path "/page", query "x=1"
 	char path[256];
@@ -265,14 +304,72 @@ static int process_request(int client, const char *ip, char *buf, size_t *total,
 		query = question + 1;
 	}
 	snprintf(journal.path, sizeof(journal.path), "%s", path);
+	int is_api = strncmp(path, "/api/", 5) == 0;
+
+	// Expect: 100-continue : le client attend notre feu vert avant d'envoyer le corps
+	// (curl le fait au-delà de 1 Mo, et attend 1 s sans réponse)
+	const char *expect = find_header(headers, "Expect", &value_len);
+	int wants_continue = expect != NULL && has_token(expect, value_len, "100-continue")
+	                     && strcmp(version, "HTTP/1.1") == 0;
+	size_t already = *total - header_size;   // octets du corps arrivés avec les en-têtes
+
+	char body_file[PATH_MAX] = "";
+	if (content_length > max - header_size){
+		// Trop gros pour le tampon : seulement vers une route Lua, sous max_upload, et si la
+		// garde de l'application (accept_upload) l'accepte, avant d'avoir reçu le corps
+		if (!is_api || strstr(path, "..") != NULL || content_length > (size_t)cfg.max_upload){
+			send_error(client, 413);
+			if (!wants_continue) drain(client);
+			return -1;
+		}
+		if (lua_accept_upload(client, ip, method, path, query, headers, content_length) != 1){
+			if (!wants_continue) drain(client);
+			return -1;
+		}
+		if (wants_continue) write_all(client, CONTINUE, sizeof(CONTINUE) - 1);
+		// Client lent mais honnête accepté, slowloris toujours coupé
+		size_t transfer = content_length / cfg.upload_min_rate;
+		set_deadline(cfg.timeout + (transfer > 86400 ? 86400 : (int)transfer));
+		int status = receive_to_file(client, body, already, content_length, body_file, sizeof(body_file));
+		if (status != 0){
+			if (status > 0) send_error(client, status);
+			return -1;
+		}
+		*consumed = *total;
+	} else {
+		if (wants_continue && already < content_length) write_all(client, CONTINUE, sizeof(CONTINUE) - 1);
+		// Lu même pour un fichier statique, sinon il serait pris pour la requête suivante
+		while (*total - header_size < content_length){
+			ssize_t n = read_before_deadline(client, buf + *total, header_size + content_length - *total);
+			if (n == -2){
+				send_error(client, 408);
+				return -1;
+			}
+			if (n <= 0) return -1;
+			*total += n;
+		}
+		*consumed = header_size + content_length;
+	}
+
+	// Gardée par défaut en HTTP/1.1, fermée par défaut en HTTP/1.0
+	const char *conn = find_header(headers, "Connection", &value_len);
+	int wanted = strcmp(version, "HTTP/1.1") == 0
+		? !(conn != NULL && has_token(conn, value_len, "close"))
+		: (conn != NULL && has_token(conn, value_len, "keep-alive"));
+	set_keep_alive(wanted && !last);
 
 	if (strstr(path, "..") != NULL){
 		send_error(client, 404);
 		return 0;
 	}
 
-	if (strncmp(path, "/api/", 5) == 0){
-		handle_lua(client, ip, head_request ? "GET" : method, path, query, headers, body, content_length);
+	if (is_api){
+		if (body_file[0] != '\0'){
+			handle_lua(client, ip, method, path, query, headers, "", 0, body_file);
+			unlink(body_file);   // sans effet si la route l'a déjà déplacé
+		} else {
+			handle_lua(client, ip, head_request ? "GET" : method, path, query, headers, body, content_length, NULL);
+		}
 		return 0;
 	}
 

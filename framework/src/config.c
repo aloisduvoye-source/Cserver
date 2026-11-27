@@ -1,13 +1,15 @@
 #include<stdio.h>
 #include<string.h>
 #include<unistd.h>
+#include<limits.h>
 #include<lua.h>
 #include<lauxlib.h>
 
 #include "config.h"
 #include "lua_bridge.h"
 
-struct config cfg = { 8080, "127.0.0.1", 100, 65536, 5, 10, "public", 2, 100, 10, 0 };
+struct config cfg = { 8080, "127.0.0.1", 100, 65536, 5, 10, "public", 2, 100, 10, 0,
+                      10 * 1024 * 1024, 16 * 1024, "uploads" };
 
 // Clés lues dans config.lua : entier borné, chaîne (size = taille du tampon) ou booléen
 enum kind { INT, STR, BOOL };
@@ -29,6 +31,9 @@ static const struct option {
 	{ "keepalive_max",     &cfg.keepalive_max,     INT, 0, 1, 100000 },
 	{ "lua_timeout",       &cfg.lua_timeout,       INT, 0, 1, 3600 },
 	{ "preload",           &cfg.preload,           BOOL, 0, 0, 0 },
+	{ "max_upload",        &cfg.max_upload,        INT, 0, 0, INT_MAX },
+	{ "upload_min_rate",   &cfg.upload_min_rate,   INT, 0, 1, INT_MAX },
+	{ "upload_dir",        cfg.upload_dir,         STR, sizeof(cfg.upload_dir), 0, 0 },
 };
 #define OPTION_COUNT (sizeof(options) / sizeof(options[0]))
 

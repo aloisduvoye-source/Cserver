@@ -33,6 +33,9 @@ extern char connection_block[96];
 // HEAD : en-têtes seulement
 extern int head_request;
 
+// Au démarrage : supprime les corps restés dans upload_dir/.tmp (serveur arrêté pendant un envoi)
+void clean_upload_tmp(void);
+
 // Sert les requêtes d'une connexion (Lua pour /api/, sinon fichiers) jusqu'à sa fermeture
 void handle_connection(int client, const char *ip);
 
