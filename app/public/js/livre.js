@@ -37,6 +37,13 @@ async function charger() {
         // textContent : un message contenant du HTML s'affiche tel quel, sans être exécuté
         auteur.textContent = m.nom;
         date.textContent = m.date;
+        if (m.avatar) {
+            const image = document.createElement("img");
+            image.src = m.avatar;
+            image.alt = "";
+            image.className = "avatar";
+            entete.append(image);
+        }
         entete.append(auteur, date);
         if (user && m.nom === user.username) {
             entete.append(boutonSupprimer(m));

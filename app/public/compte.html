@@ -14,7 +14,18 @@
         <h1>Mon compte</h1>
 
         <div id="connecte" hidden>
+            <p><img id="avatar" class="avatar grand" alt="Image de profil" hidden></p>
             <p>Connecté en tant que <strong id="username"></strong>.</p>
+
+            <form id="form-avatar">
+                <label>Image de profil (PNG, JPEG, GIF ou WebP, 2 Mo au plus)
+                    <input type="file" name="avatar" accept="image/png,image/jpeg,image/gif,image/webp" required>
+                </label>
+                <button type="submit">Envoyer</button>
+                <button id="retirer-avatar" type="button" hidden>Retirer l'image</button>
+                <p id="statut-avatar"></p>
+            </form>
+
             <p><button id="logout" type="button">Se déconnecter</button></p>
         </div>
 

@@ -3,7 +3,7 @@ local auth = require("lib.auth")
 local check = require("lib.check")
 local http = require("lib.http")
 local util = require("lib.util")
-local roles = require("util.roles")
+local avatars = require("routes.avatars")
 
 local account = {}
 
@@ -61,7 +61,8 @@ end
 
 function account.me(req)
     local user = req:user() or http.fail(401, "non connecté")
-    return { username = user.username, role = roles.of(user.id) }
+    local row = db.query_one("SELECT role, avatar FROM users WHERE id = ?", user.id)
+    return { username = user.username, role = row.role, avatar = avatars.url(row.avatar) }
 end
 
 account.routes = {

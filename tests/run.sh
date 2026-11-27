@@ -178,8 +178,8 @@ expect "méthode non prévue"             405 -X POST "$URL/api/stats"
 
 echo "== rôles et page admin"
 DB=$TMP/app/db/data.db
-MIGRATION=$(python3 -I -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); print(db.execute("PRAGMA user_version").fetchone()[0], "role" in [r[1] for r in db.execute("PRAGMA table_info(users)")])' "$DB")
-[ "$MIGRATION" = "1 True" ] && ok "migration 001 appliquée (user_version 1, colonne role)" || fail "migration : $MIGRATION"
+MIGRATION=$(python3 -I -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); cols = [r[1] for r in db.execute("PRAGMA table_info(users)")]; print(db.execute("PRAGMA user_version").fetchone()[0], "role" in cols, "avatar" in cols)' "$DB")
+[ "$MIGRATION" = "2 True True" ] && ok "migrations 001 et 002 appliquées (user_version 2, colonnes role et avatar)" || fail "migration : $MIGRATION"
 expect "page admin : anonyme"           401 "$URL/api/admin"
 expect "page admin : compte normal"     403 -b "$JAR" "$URL/api/admin"
 expect "rôle d'un compte normal"        200 -b "$JAR" "$URL/api/me"
@@ -253,6 +253,50 @@ REPONSE=$(timeout $((TIMEOUT + 8)) bash -c "exec 3<>/dev/tcp/localhost/$PORT
 cat <&3" 2>/dev/null | head -1 | cut -d' ' -f2)
 DUREE=$(( $(date +%s) - DEBUT ))
 [ "$REPONSE" = "408" ] && ok "envoi interrompu coupé (408 après ${DUREE} s)" || fail "envoi interrompu : « $REPONSE » après ${DUREE} s"
+[ -z "$(ls -A "$UP/.tmp" 2>/dev/null)" ] && ok "aucun corps temporaire laissé" || fail "corps temporaires restés : $(ls "$UP/.tmp")"
+
+echo "== image de profil"
+png() { { printf '\211PNG\r\n\032\n'; head -c $(($1 - 8)) /dev/urandom; } > "$2"; }
+png 2000 "$TMP/petit.png"; png 300000 "$TMP/moyen.png"; png 3000000 "$TMP/trop.png"
+printf 'pas une image\n' > "$TMP/texte.png"
+printf '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' > "$TMP/image.svg"
+AV=$URL/api/me/avatar
+avatar_url() { grep -o '/api/avatars/[0-9a-f]*\.png' "$BODY" | head -1; }
+expect "anonyme (petite image)"         401 -F "avatar=@$TMP/petit.png" "$AV"
+ENVOI=$(curl -s -o /dev/null -w '%{http_code} %{size_upload}' -H 'Expect: 100-continue' --expect100-timeout 3 -F "avatar=@$TMP/moyen.png" "$AV")
+[ "$ENVOI" = "401 0" ] && ok "anonyme, gros envoi : 401 avant que curl envoie le corps" || fail "anonyme, gros envoi : code et octets envoyés « $ENVOI »"
+expect "anonyme, sans Expect : 401 lisible" 401 -H 'Expect:' -F "avatar=@$TMP/moyen.png" "$AV"
+expect "envoi depuis un autre site"     403 -b "$JAR" -H 'Origin: http://evil.example' -F "avatar=@$TMP/moyen.png" "$AV"
+expect "petite image (en mémoire)"      200 -b "$JAR" -F "avatar=@$TMP/petit.png" "$AV"
+AVATAR1=$(avatar_url)
+curl -s -o "$TMP/recu.png" "$URL$AVATAR1"
+cmp -s "$TMP/petit.png" "$TMP/recu.png" && ok "  servie à l'identique ($AVATAR1)" || fail "image servie différente"
+mime "  type image/png"                 "image/png" "$URL$AVATAR1"
+header "  en cache longue durée"        "Cache-Control: public, max-age=31536000, immutable" "$URL$AVATAR1"
+expect "image de 300 Ko (reçue dans un fichier)" 200 -b "$JAR" -F "avatar=@$TMP/moyen.png" "$AV"
+AVATAR2=$(avatar_url)
+curl -s -o "$TMP/recu.png" "$URL$AVATAR2"
+cmp -s "$TMP/moyen.png" "$TMP/recu.png" && ok "  servie à l'identique" || fail "image de 300 Ko servie différente"
+expect "ancienne image plus servie"     404 "$URL$AVATAR1"
+[ "$(ls "$UP/avatars" | wc -l)" = 1 ] && ok "  ancien fichier supprimé" || fail "fichiers d'images : $(ls "$UP/avatars")"
+header "HEAD : taille du fichier"       "Content-Length: 300000" -I "$URL$AVATAR2"
+LM=$(curl -s -D - -o /dev/null "$URL$AVATAR2" | tr -d '\r' | grep -i '^Last-Modified:' | cut -d' ' -f2-)
+expect "If-Modified-Since : 304"        304 -H "If-Modified-Since: $LM" "$URL$AVATAR2"
+expect "au-delà de 2 Mo"                413 -b "$JAR" -F "avatar=@$TMP/trop.png" "$AV"
+contains "  limite indiquée"            "2 Mo au plus"
+expect "texte déguisé en PNG"           415 -b "$JAR" -F "avatar=@$TMP/texte.png;type=image/png" "$AV"
+expect "SVG refusé"                     415 -b "$JAR" -F "avatar=@$TMP/image.svg" "$AV"
+expect "aucun fichier"                  400 -b "$JAR" -F "autre=x" "$AV"
+expect "nom inconnu"                    404 "$URL/api/avatars/0123456789abcdef.png"
+expect "chemin qui sort du dossier"     404 "$URL/api/avatars/..%2F..%2Fdb%2Fdata.db"
+expect "/api/me"                        200 -b "$JAR" "$URL/api/me"
+contains "  image dans /api/me"         "$AVATAR2"
+expect "message avec image"             201 -b "$JAR" -d 'message=avec image' "$URL/api/messages"
+expect "liste des messages"             200 "$URL/api/messages"
+contains "  image de l'auteur"          "$AVATAR2"
+expect "retirer l'image"                204 -b "$JAR" -X DELETE "$AV"
+expect "image retirée plus servie"      404 "$URL$AVATAR2"
+[ -z "$(ls -A "$UP/avatars")" ] && ok "  fichier supprimé" || fail "fichier resté : $(ls "$UP/avatars")"
 [ -z "$(ls -A "$UP/.tmp" 2>/dev/null)" ] && ok "aucun corps temporaire laissé" || fail "corps temporaires restés : $(ls "$UP/.tmp")"
 
 echo "== corrections de l'audit"
@@ -351,6 +395,8 @@ JAR3=$TMP/cookies3
 expect "preload : inscription"          201 -c "$JAR3" -d 'username=prechargee&password=motdepasse1' "$URL3/api/register"
 expect "preload : session"              200 -b "$JAR3" "$URL3/api/me"
 [ ! -e "$TMP/app3/uploads/.tmp/upload-abandonne" ] && ok "preload : corps abandonné supprimé au démarrage" || fail "corps abandonné toujours là"
+expect "preload : gros envoi accepté"   200 -b "$JAR3" -F "avatar=@$TMP/moyen.png" "$URL3/api/me/avatar"
+expect "preload : gros envoi anonyme"   401 -H 'Expect: 100-continue' -F "avatar=@$TMP/moyen.png" "$URL3/api/me/avatar"
 N=$(for i in $(seq 20); do curl -s -o /dev/null -w '%{http_code}\n' -b "$JAR3" -d "message=p$i" "$URL3/api/messages" & done; wait)
 [ "$(grep -c '^201$' <<< "$N")" = 20 ] && ok "preload : 20 écritures simultanées" || fail "preload : écritures simultanées ($(grep -c '^201$' <<< "$N")/20)"
 echo 'return { routes = {} }' > "$TMP/app3/routes/stats.lua"

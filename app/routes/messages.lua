@@ -1,14 +1,22 @@
 local db = require("lib.db")
 local check = require("lib.check")
 local http = require("lib.http")
+local avatars = require("routes.avatars")
 
 local messages = {}
 
 local LIST_LIMIT = 100        -- messages renvoyés par la liste
 local MESSAGE_MAX = 2000      -- caractères
 
+-- avatar : image de l'auteur, s'il en a une (et si son compte existe encore)
 function messages.list(req)
-    return db.query("SELECT id, nom, texte AS message, date FROM messages ORDER BY id DESC LIMIT ?", LIST_LIMIT)
+    local rows = db.query([[
+        SELECT messages.id, nom, texte AS message, date, users.avatar FROM messages
+        LEFT JOIN users ON users.username = messages.nom
+        ORDER BY messages.id DESC LIMIT ?
+    ]], LIST_LIMIT)
+    for _, m in ipairs(rows) do m.avatar = avatars.url(m.avatar) end
+    return rows
 end
 
 function messages.get(req)
