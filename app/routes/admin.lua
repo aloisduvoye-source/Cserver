@@ -34,11 +34,11 @@ local function require_admin(req)
     return user
 end
 
--- GET /api/admin : la page est hors de www/ (que le C sert à tout le monde), dans
--- app/pages/, et n'est lue qu'après la vérification du rôle
+-- GET /api/admin : la page est dans private/, hors de public/ (que le C sert à tout le
+-- monde), et n'est lue qu'après la vérification du rôle
 function admin.page(req)
     require_admin(req)
-    local file = assert(io.open("pages/admin.html", "r"))
+    local file = assert(io.open(config.private_dir .. "/admin.html", "r"))
     local html = file:read("a")
     file:close()
     return http.response(200, html, {

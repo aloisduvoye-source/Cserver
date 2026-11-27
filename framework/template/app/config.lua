@@ -11,9 +11,13 @@ return {
     max_request = 65536,            -- taille max d'une requête (en-têtes + corps), en octets
     timeout = 5,                    -- secondes sans activité avant de couper un client
     backlog = 10,                   -- connexions en attente d'être acceptées
-    webmedia = "www",               -- dossier des fichiers statiques
+    webmedia = "public",            -- dossier des fichiers statiques, servis à tout le monde
     keepalive_timeout = 2,          -- secondes d'attente de la requête suivante sur une connexion
     keepalive_max = 100,            -- requêtes servies au plus sur une même connexion
+
+    -- Pages protégées (lu par les routes) : jamais servies par le C, seulement par une route
+    -- Lua après vérification (ex. app/routes/admin.lua)
+    private_dir = "private",
 
     -- Base de données (lu par framework/lib/db.lua)
     db_path = "db/data.db",

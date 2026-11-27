@@ -69,7 +69,7 @@ int main(int argc, char **argv){
 	snprintf(framework_dir, sizeof(framework_dir), "%s/framework", dirname(exe));
 	lua_bridge_init(framework_dir);
 
-	// On se place dans le dossier de l'application : www/, db/ et app.lua y sont relatifs
+	// On se place dans le dossier de l'application : public/, private/, db/ et app.lua y sont relatifs
 	// ./server [--get KEY] [dossier]
 	const char *get_key = NULL;
 	int argi = 1;

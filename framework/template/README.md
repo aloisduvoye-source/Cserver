@@ -1,6 +1,6 @@
 # Nouveau projet
 
-Site construit sur le framework Cserver : un serveur HTTP en C qui sert `app/www/` et délègue les routes `/api/` à Lua.
+Site construit sur le framework Cserver : un serveur HTTP en C qui sert `app/public/` et délègue les routes `/api/` à Lua.
 
 ## Organisation
 
@@ -10,7 +10,8 @@ app/             le site
   app.lua        liste des modules de routes
   config.lua     réglages (port, adresse, limites, base, sessions...)
   routes/        une fonction par route ; exemple : routes/hello.lua
-  www/           fichiers statiques
+  public/        fichiers statiques, servis par le C à tout le monde
+  private/       (à créer) pages protégées, servies seulement par une route Lua après vérification
   db/schema.sql  tables du site (comptes et sessions sont fournis par le framework)
 tests/run.sh     tests de bout en bout
 ```

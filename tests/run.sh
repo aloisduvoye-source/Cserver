@@ -16,15 +16,15 @@ mime "type JS"                          "text/javascript"  "$URL/js/api.js"
 mime "type JPEG (.jpeg)"                "image/jpeg"       "$URL/img/btw.jpeg"
 mime "type SVG"                         "image/svg+xml"    "$URL/favicon.svg"
 
-head -c 2000000 /dev/urandom > "$TMP/app/www/gros.bin"
+head -c 2000000 /dev/urandom > "$TMP/app/public/gros.bin"
 curl -s --max-time 20 --limit-rate 1M -o "$TMP/recu.bin" "$URL/gros.bin"
-if cmp -s "$TMP/app/www/gros.bin" "$TMP/recu.bin"; then ok "gros fichier reçu en entier (client lent)"
+if cmp -s "$TMP/app/public/gros.bin" "$TMP/recu.bin"; then ok "gros fichier reçu en entier (client lent)"
 else fail "gros fichier : $(stat -c %s "$TMP/recu.bin" 2>/dev/null || echo 0) octets reçus sur 2000000"; fi
 
 echo "== chemins encodés (%XX)"
-echo espace > "$TMP/app/www/mon fichier.txt"
-echo plus > "$TMP/app/www/a+b.txt"
-echo accent > "$TMP/app/www/café.txt"
+echo espace > "$TMP/app/public/mon fichier.txt"
+echo plus > "$TMP/app/public/a+b.txt"
+echo accent > "$TMP/app/public/café.txt"
 expect "espace encodé (%20)"            200 "$URL/mon%20fichier.txt"
 contains "bon fichier servi"            "espace"
 expect "accent encodé (%C3%A9)"         200 "$URL/caf%C3%A9.txt"
@@ -49,7 +49,10 @@ header "route Lua : CSP"                "Content-Security-Policy:" "$URL/api/mes
 header "erreur du serveur : nosniff"    "X-Content-Type-Options: nosniff" -X PUT "$URL/api/messages"
 
 echo "== liens des pages (href et src locaux)"
-for page in "$TMP"/app/www/*.html; do
+PAGES=("$TMP"/app/public/*.html)
+# Sans cette garde, un dossier renommé ferait sauter tous ces tests sans rien signaler
+[ -e "${PAGES[0]}" ] && ok "${#PAGES[@]} pages HTML trouvées" || fail "aucune page HTML dans app/public/ : liens non testés"
+for page in "${PAGES[@]}"; do
     for link in $(grep -o '\(href\|src\)="/[^"]*"' "$page" | cut -d'"' -f2 | sort -u); do
         [ "$link" = "/nope" ] && continue   # lien volontairement cassé (démo 404)
         expect "$(basename "$page") -> $link" 200 "$URL$link"
@@ -190,7 +193,7 @@ contains "contenu de la page"           "Espace admin"
 mime "page admin en HTML"               "text/html; charset=utf-8" -b "$JAR_ADMIN" "$URL/api/admin"
 header "page admin jamais mise en cache" "Cache-Control: no-store" -b "$JAR_ADMIN" "$URL/api/admin"
 expect "pas de copie statique (admin.html)" 404 "$URL/admin.html"
-expect "dossier pages/ non servi"       404 "$URL/pages/admin.html"
+expect "dossier private/ non servi"     404 "$URL/private/admin.html"
 
 echo "== plafond de clients simultanés ($MAX_CLIENTS connexions muettes, ~$((TIMEOUT + 1)) s)"
 IDLE=()

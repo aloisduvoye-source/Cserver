@@ -7,7 +7,7 @@
 #include "config.h"
 #include "lua_bridge.h"
 
-struct config cfg = { 8080, "127.0.0.1", 100, 65536, 5, 10, "www", 2, 100 };
+struct config cfg = { 8080, "127.0.0.1", 100, 65536, 5, 10, "public", 2, 100 };
 
 // Lit l'entier key de la table au sommet de la pile. Absent : out est gardé.
 static int config_int(lua_State *L, const char *key, int *out, int min, int max){

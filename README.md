@@ -1,6 +1,6 @@
 # Cserver
 
-Un petit serveur HTTP écrit en C qui sert les fichiers de `www/` et délègue les routes `/api/` à un script Lua (`app.lua`) adossé à SQLite.
+Un petit serveur HTTP écrit en C qui sert les fichiers de `public/` et délègue les routes `/api/` à un script Lua (`app.lua`) adossé à SQLite.
 
 ## Organisation
 
@@ -16,11 +16,12 @@ framework/       réutilisable d'un projet à l'autre
 app/             l'application (un autre projet = un autre dossier comme celui-ci)
   app.lua        init() au démarrage, handle(req) pour chaque requête /api/
   routes/        une fonction par route
-  www/           fichiers statiques
+  public/        fichiers statiques, servis par le C à tout le monde (pages, CSS, JS, images)
   config.lua     réglages (port, adresse, limites, base, sessions...), lus au démarrage
   db/schema.sql  schéma appliqué au démarrage (db/data.db est créé à côté, non suivi par git)
   db/migrations/ 001.sql, 002.sql... : modifications des tables existantes, appliquées une fois
-  pages/         pages protégées, servies par une route Lua après vérification (ex. pages/admin.html)
+  private/       pages protégées : jamais servies par le C, seulement par une route Lua après
+                 vérification (ex. private/admin.html, servie par GET /api/admin)
 tests/run.sh     tests de bout en bout sur une copie de app/
 ```
 
