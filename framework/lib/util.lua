@@ -25,7 +25,7 @@ function util.parse_cookies(header)
     return cookies
 end
 
--- Derrière Caddy : dernière entrée de X-Forwarded-For, lue seulement si la connexion est locale
+-- Derrière un reverse proxy (nginx, Caddy...) : dernière entrée de X-Forwarded-For, lue seulement si la connexion est locale
 -- (un client distant pourrait l'inventer)
 function util.client_ip(req)
     local forwarded = req.headers["x-forwarded-for"]

@@ -5,8 +5,8 @@
 -- /api/ tant qu'elle n'est pas corrigée).
 return {
     -- Serveur (lu par framework/src/config.c)
-    port = 8080,                    -- penser au Caddyfile s'il est utilisé
-    bind_address = "127.0.0.1",     -- "0.0.0.0" pour accepter les autres machines (sans Caddy)
+    port = 8080,                    -- celui vers lequel pointe le reverse proxy
+    bind_address = "127.0.0.1",     -- "0.0.0.0" pour accepter les autres machines (sans proxy)
     max_clients = 100,              -- connexions traitées en même temps, au-delà : 503
     max_request = 65536,            -- taille max d'une requête (en-têtes + corps), en octets
     timeout = 5,                    -- secondes sans activité avant de couper un client

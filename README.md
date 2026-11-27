@@ -32,7 +32,6 @@ Le serveur se lance avec `./server [dossier_app]` (`app` par défaut) : il trouv
 
 ```sh
 sudo apt install build-essential                          # gcc
-sudo apt install caddy                                    # HTTPS (reverse proxy)
 sudo apt install liblua5.4-dev luarocks libsqlite3-dev    # Lua + SQLite
 sudo luarocks --lua-version 5.4 install lsqlite3          # SQLite depuis Lua
 sudo apt install libargon2-dev                            # hachage des mots de passe

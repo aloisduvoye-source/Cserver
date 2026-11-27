@@ -1,4 +1,0 @@
-# 8080 : doit correspondre à « port » dans app/config.lua
-localhost:8443 {
-	reverse_proxy localhost:8080
-}

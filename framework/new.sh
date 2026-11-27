@@ -1,6 +1,6 @@
 #!/bin/bash
-# Crée un nouveau projet à partir de celui-ci : copie framework/, Makefile, Caddyfile et
-# .gitignore, et part d'une application minimale (framework/template/).
+# Crée un nouveau projet à partir de celui-ci : copie framework/, Makefile et .gitignore,
+# et part d'une application minimale (framework/template/).
 #   make new DIR=~/nouveauProjet
 set -eu
 
@@ -30,7 +30,7 @@ fi
 mkdir -p "$DEST"
 
 command cp -R "$ROOT/framework" "$DEST/framework"
-command cp "$ROOT/Makefile" "$ROOT/Caddyfile" "$ROOT/.gitignore" "$DEST/"
+command cp "$ROOT/Makefile" "$ROOT/.gitignore" "$DEST/"
 command cp -R "$TEMPLATE/app" "$DEST/app"
 command cp -R "$TEMPLATE/tests" "$DEST/tests"
 command cp "$TEMPLATE/README.md" "$DEST/README.md"
