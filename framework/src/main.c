@@ -1,6 +1,5 @@
 #define _GNU_SOURCE   // ppoll()
-// Point d'entrée : lit la config, ouvre le port, puis accepte les connexions et confie
-// chacune à un processus enfant. Le traitement d'une requête est dans http.c.
+// Lit la config, ouvre le port, confie chaque connexion à un processus enfant (http.c)
 #include<stdio.h>
 #include<stdlib.h>
 #include<string.h>
@@ -25,20 +24,16 @@
 #define DEFAULT_APP "app"   // dossier de l'application si aucun n'est donné : ./server [dossier]
 #define SHUTDOWN_GRACE_MS 2000   // à l'arrêt : temps laissé aux requêtes en cours
 
-// Nombre de processus enfants en cours. Modifié par le gestionnaire de SIGCHLD :
-// volatile pour que le compilateur relise toujours la vraie valeur.
+// volatile : modifié par le gestionnaire de SIGCHLD
 static volatile sig_atomic_t active_children = 0;
 
-// pid des enfants en cours (0 = case libre), pour pouvoir les arrêter à l'arrêt du serveur.
-// Pas de kill() sur tout le groupe de processus : make run ou le script de test en font
-// partie et seraient tués avec.
+// pid des enfants (0 = libre), pour l'arrêt : pas de kill() sur le groupe, qui contient make
 static pid_t *children = NULL;
 
-// Mis à 1 par SIGTERM ou SIGINT (Ctrl+C, make free) : le parent arrête d'accepter
+// SIGTERM ou SIGINT (make free, Ctrl+C)
 static volatile sig_atomic_t stop_requested = 0;
 
-// Appelé quand un enfant se termine : on le récupère (pas de zombie) et on le décompte.
-// waitpid en boucle, car plusieurs fins d'enfants peuvent n'envoyer qu'un seul signal.
+// waitpid en boucle : plusieurs fins d'enfants peuvent n'envoyer qu'un seul SIGCHLD
 static void on_child_exit(int sig){
 	(void)sig;
 	int saved_errno = errno;   // waitpid peut modifier errno, que le code interrompu utilise peut-être
@@ -57,7 +52,6 @@ static void on_stop(int sig){
 	stop_requested = 1;
 }
 
-// Attend que tous les enfants soient terminés, au plus ms millisecondes
 static void wait_children(int ms){
 	struct timespec pause = { .tv_sec = 0, .tv_nsec = 50 * 1000000 };
 	for (int waited = 0; active_children > 0 && waited < ms; waited += 50){
@@ -65,8 +59,7 @@ static void wait_children(int ms){
 	}
 }
 
-// Arrêt propre : plus de nouvelles connexions, SHUTDOWN_GRACE_MS pour finir les requêtes
-// en cours, puis SIGTERM aux enfants restants (et SIGKILL s'ils résistent)
+// Arrêt : plus de connexions, SHUTDOWN_GRACE_MS pour finir, puis SIGTERM et SIGKILL
 static void shutdown_server(int server){
 	close(server);
 	printf("arrêt demandé : %d connexion(s) en cours\n", (int)active_children);
@@ -86,8 +79,6 @@ static void shutdown_server(int server){
 }
 
 int main(int argc, char **argv){
-	// SA_RESTART : accept() reprend tout seul quand SIGCHLD l'interrompt
-	// SA_NOCLDSTOP : pas de signal quand un enfant est seulement mis en pause
 	struct sigaction sa;
 	memset(&sa, 0, sizeof(sa));
 	sa.sa_handler = on_child_exit;
@@ -95,13 +86,10 @@ int main(int argc, char **argv){
 	sa.sa_flags = SA_RESTART | SA_NOCLDSTOP;
 	sigaction(SIGCHLD, &sa, NULL);
 
-	// Pour modifier active_children sans que le gestionnaire s'exécute au milieu
 	sigset_t chld;
 	sigemptyset(&chld);
 	sigaddset(&chld, SIGCHLD);
-	// SIGTERM / SIGINT : arrêt propre. Bloqués en temps normal, ils ne sont acceptés que
-	// pendant l'attente d'une connexion (ppoll), pour ne jamais tomber entre la vérification
-	// de stop_requested et un appel bloquant.
+	// Débloqués seulement pendant ppoll() : jamais entre le test de stop_requested et l'attente
 	struct sigaction stop;
 	memset(&stop, 0, sizeof(stop));
 	stop.sa_handler = on_stop;
@@ -114,15 +102,13 @@ int main(int argc, char **argv){
 	sigaddset(&stop_signals, SIGINT);
 	sigprocmask(SIG_BLOCK, &stop_signals, &wait_mask);
 
-	// Écrire vers un client qui a fermé la connexion ne doit pas tuer le processus :
-	// write() renvoie alors une erreur (EPIPE), gérée par write_all
+	// Un client parti ne doit pas tuer le processus : write() renvoie EPIPE
 	signal(SIGPIPE, SIG_IGN);
 
-	// Journal ligne par ligne, même redirigé vers un fichier (sinon tamponné par blocs de 4 Ko)
+	// Journal ligne par ligne, même redirigé vers un fichier
 	setvbuf(stdout, NULL, _IOLBF, 0);
 
-	// Le framework (framework/lib/, framework/src/) est à côté du binaire, quel que soit le
-	// dossier de lancement
+	// framework/ est à côté du binaire
 	char exe[PATH_MAX];
 	if (realpath("/proc/self/exe", exe) == NULL){
 		perror("realpath /proc/self/exe");
@@ -132,8 +118,7 @@ int main(int argc, char **argv){
 	snprintf(framework_dir, sizeof(framework_dir), "%s/framework", dirname(exe));
 	lua_bridge_init(framework_dir);
 
-	// On se place dans le dossier de l'application : public/, private/, db/ et app.lua y sont relatifs
-	// ./server [--get KEY] [dossier]
+	// ./server [--get KEY] [dossier] ; les chemins de l'application sont relatifs à son dossier
 	const char *get_key = NULL;
 	int argi = 1;
 	if (argc > 2 && strcmp(argv[1], "--get") == 0){
@@ -197,7 +182,6 @@ int main(int argc, char **argv){
 	printf("listening on %s:%d\n", cfg.bind_address, cfg.port);
 	struct pollfd listening = { .fd = server, .events = POLLIN };
 	while (!stop_requested){
-		// Attend une connexion, avec SIGTERM/SIGINT autorisés seulement pendant cette attente
 		if (ppoll(&listening, 1, NULL, &wait_mask) < 0){
 			if (errno != EINTR) perror("ppoll");
 			continue;
@@ -223,8 +207,7 @@ int main(int argc, char **argv){
 
 		fflush(stdout);   // sinon un reste de tampon serait écrit deux fois (parent et enfant)
 
-		// SIGCHLD bloqué pendant fork + incrément : sinon un enfant très rapide pourrait
-		// être décompté au milieu de active_children++ et le compteur serait faux
+		// SIGCHLD bloqué : un enfant très rapide fausserait le compteur au milieu de ++
 		sigprocmask(SIG_BLOCK, &chld, NULL);
 		pid_t pid = fork();
 
@@ -244,9 +227,7 @@ int main(int argc, char **argv){
 		}
 
 		if (pid == 0){
-			// L'enfant n'a pas d'enfants : il remet SIGCHLD par défaut et le débloque. SIGTERM
-			// et SIGINT reprennent leur effet par défaut (arrêt), pour que le parent puisse
-			// l'arrêter.
+			// Signaux par défaut : SIGTERM doit pouvoir arrêter l'enfant
 			signal(SIGCHLD, SIG_DFL);
 			signal(SIGTERM, SIG_DFL);
 			signal(SIGINT, SIG_DFL);
@@ -254,8 +235,7 @@ int main(int argc, char **argv){
 			sigprocmask(SIG_UNBLOCK, &stop_signals, NULL);
 			close(server);
 
-			// Un client qui ne lit rien pendant cfg.timeout secondes est abandonné (le délai de
-			// lecture est réglé par handle_connection, plus court entre deux requêtes)
+			// Client qui ne lit rien pendant timeout secondes : abandonné
 			struct timeval tv = { .tv_sec = cfg.timeout, .tv_usec = 0 };
 			setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 

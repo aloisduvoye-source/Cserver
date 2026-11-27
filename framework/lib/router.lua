@@ -1,19 +1,6 @@
--- Routeur : choisit la route, prépare req, appelle la route, met en forme la réponse.
---
--- Une route est une fonction(req). Avant l'appel, req reçoit :
---   req.form     champs du formulaire envoyé (corps urlencoded)
---   req.params   paramètres du chemin : route "/api/messages/:id", URL /api/messages/42 -> req.params.id = "42"
---   req.query    paramètres de la query string (?page=2 -> req.query.page), chaîne brute dans req.query_string
---   req.cookies  cookies envoyés par le navigateur
---   req:user()           utilisateur connecté { id, username } ou nil
---   req:require_user()   idem, mais interrompt la route avec une 401 si non connecté
---
--- Elle peut renvoyer :
---   return body                       -> 200
---   return status, body
---   return status, body, headers
---   return http.response(...) / http.redirect(...) / http.text(...) / http.json(...)
--- Un body table est encodé en JSON, une chaîne est envoyée en texte, nil = corps vide.
+-- Une route est une fonction(req). req : form, params (/:id), query, query_string, cookies,
+-- req:user(), req:require_user() (401 sinon). Elle renvoie body, ou status, body[, headers],
+-- ou http.response/redirect/text/json(...). Table -> JSON, chaîne -> texte.
 -- http.fail(status, message) interrompt la route depuis n'importe où.
 local http = require("lib.http")
 local json = require("lib.json")
@@ -26,7 +13,7 @@ Request.__index = Request
 
 function Request:user()
     if self._user == nil then
-        -- chargé à la demande : les routes publiques ne touchent pas aux sessions
+        -- à la demande : une route publique ne charge pas lib.auth
         self._user = require("lib.auth").current_user(self) or false
     end
     return self._user or nil
@@ -49,7 +36,7 @@ local function prepare(req)
     return setmetatable(req, Request)
 end
 
--- Ramène tous les styles de retour au format attendu par le C : status, en-têtes, corps
+-- Tous les styles de retour -> status, en-têtes, corps (format attendu par le C)
 local function finish(...)
     local first = ...
     local status, body, headers
@@ -81,14 +68,12 @@ local function finish(...)
     return status, out, body
 end
 
--- Les erreurs HTTP passent telles quelles ; les vraies erreurs gardent leur traceback
--- (affichée par le serveur C dans le terminal).
+-- http.fail passe tel quel ; un vrai bug garde sa traceback (affichée par le C)
 local function on_error(err)
     if http.is_error(err) then return err end
     return debug.traceback(tostring(err), 2)
 end
 
--- Les valeurs des paramètres de chemin arrivent encodées (%20, %C3%A9...)
 local function decode_path(s)
     return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
 end
@@ -108,9 +93,7 @@ local function compile(path)
     return "^/" .. table.concat(parts, "/") .. "$", names
 end
 
--- Route correspondant à path, et ses paramètres. Les chemins fixes passent avant les
--- chemins à paramètres, et parmi ceux-ci le moins de paramètres d'abord :
--- /api/messages/recent est trouvé avant /api/messages/:id
+-- Chemins fixes d'abord, puis le moins de paramètres : /x/recent avant /x/:id
 local function find(routes, path)
     local exact = routes[path]
     if exact and not path:find(":", 1, true) then return exact, {} end
@@ -151,10 +134,8 @@ end
 
 local UNSAFE_METHODS = { POST = true, PUT = true, PATCH = true, DELETE = true }
 
--- Protection CSRF, en plus de SameSite=Lax : une requête qui modifie quelque chose et vient
--- d'une page d'un autre site est refusée. Le navigateur indique dans Origin le site de la
--- page qui envoie la requête ; sans Origin (curl, scripts), ce n'est pas un navigateur et la
--- requête passe. Derrière Caddy, Host est le domaine public, comme dans Origin.
+-- CSRF (en plus de SameSite=Lax) : écriture refusée si Origin désigne un autre site que Host.
+-- Sans Origin, ce n'est pas un navigateur (curl) : la requête passe.
 local function cross_site(req)
     if not UNSAFE_METHODS[req.method] then return false end
     local origin = req.headers["origin"]
@@ -163,7 +144,7 @@ local function cross_site(req)
     return origin_host == nil or origin_host:lower() ~= (req.headers["host"] or ""):lower()
 end
 
--- routes : { ["/api/x"] = { GET = fn, POST = fn }, ["/api/x/:id"] = { DELETE = fn }, ... }
+-- routes : { ["/api/x"] = { GET = fn }, ["/api/x/:id"] = { DELETE = fn }, ... }
 function router.handle(routes, req)
     local route, params = find(routes, req.path)
     if not route then return finish(404, "inconnu") end
@@ -174,8 +155,7 @@ function router.handle(routes, req)
     req = prepare(req)
     req.params = params
     local results = table.pack(xpcall(action, on_error, req))
-    -- Ferme la connexion SQLite de la requête, seulement si une route a chargé lib.db :
-    -- un site sans base n'a ainsi pas besoin de SQLite
+    -- Seulement si lib.db a été chargé : un site sans base n'a pas besoin de SQLite
     local db = package.loaded["lib.db"]
     if db then db.close() end
 

@@ -1,8 +1,4 @@
--- Encodage JSON des valeurs Lua
---   json.encode({ nom = "a", tags = { "x", "y" } })  -> {"nom":"a","tags":["x","y"]}
--- Une table dont les clés sont 1..n devient un tableau, les autres un objet.
--- Une table vide devient [] (cas le plus courant : une requête sans résultat) ;
--- utiliser json.object() pour un objet vide {}.
+-- Clés 1..n -> tableau, sinon objet. Table vide -> [] ; json.object() pour {}
 local json = {}
 
 local Object = { __name = "json.object" }
@@ -48,7 +44,7 @@ local function encode_table(t, depth)
         if type(k) ~= "string" then error("json: clé non textuelle " .. tostring(k)) end
         keys[#keys + 1] = k
     end
-    table.sort(keys)   -- sortie stable, plus facile à tester
+    table.sort(keys)
     for i, k in ipairs(keys) do
         parts[i] = encode_string(k) .. ":" .. encode(t[k], depth + 1)
     end

@@ -1,7 +1,4 @@
--- Réglages de l'application : config.lua du dossier de l'application, complété par les
--- valeurs par défaut ci-dessous. Les clés du serveur (port, timeout...) sont lues par le C.
---   local config = require("lib.config")
---   config.db_path
+-- config.lua de l'application, complété par ces valeurs par défaut (clés du serveur : lues par le C)
 local defaults = {
     db_path = "db/data.db",
     schema_path = "db/schema.sql",

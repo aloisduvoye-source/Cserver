@@ -14,12 +14,10 @@
 #include "log.h"
 #include "config.h"
 
-// package.path des états Lua : d'abord le framework (framework/lib/), puis l'application
-// (dossier courant), puis les chemins par défaut de Lua
+// framework/, puis l'application (dossier courant), puis les chemins par défaut de Lua
 static char lua_path[PATH_MAX * 2];
 
-// Lignes des fichiers .c et .h de framework/src, comptées au démarrage (Lua ne sait pas
-// lister un dossier, le C si : opendir/readdir)
+// Lignes des .c et .h de framework/src (Lua ne sait pas lister un dossier)
 static long source_lines = 0;
 
 static long count_source_lines(const char *dir){
@@ -69,9 +67,7 @@ lua_State *new_lua_state(void){
 	return L;
 }
 
-// Ajoute les en-têtes de la requête dans la table au sommet de la pile Lua.
-// Les noms sont mis en minuscules (req.headers["cookie"]), un en-tête répété
-// voit ses valeurs jointes par ", ".
+// req.headers : noms en minuscules, valeurs d'un en-tête répété jointes par ", "
 static void push_headers(lua_State *L, const char *headers){
 	lua_newtable(L);
 	const char *line = headers;
@@ -107,8 +103,7 @@ static void push_headers(lua_State *L, const char *headers){
 	}
 }
 
-// Construit la ligne de statut et les en-têtes à partir de la table Lua à l'index idx.
-// Une valeur peut être une chaîne ou une liste de chaînes (plusieurs Set-Cookie).
+// Une valeur peut être une liste de chaînes (plusieurs Set-Cookie)
 static int build_headers(lua_State *L, int idx, int status, size_t body_len, char *out, size_t size, size_t *len){
 	int n = snprintf(out, size, "HTTP/1.1 %d %s\r\n", status, status_text(status));
 	if (n < 0 || (size_t)n >= size) return -1;
@@ -153,13 +148,10 @@ static int build_headers(lua_State *L, int idx, int status, size_t body_len, cha
 	return 0;
 }
 
-// Échéance de la route en cours (cfg.lua_timeout secondes après son début)
 static struct timespec lua_deadline;
 
-// Appelé par Lua toutes les 10 000 instructions : au-delà de l'échéance, interrompt la
-// route par une erreur, donc une réponse 500. Le hook reste actif : une route qui
-// rattraperait l'erreur avec pcall serait de nouveau interrompue. Il ne peut pas couper
-// une fonction C en cours (requête SQLite, Argon2), qui reste bornée par ailleurs.
+// Toutes les 10 000 instructions : au-delà de lua_timeout, erreur (500). Reste actif, contre
+// un pcall qui rattraperait l'erreur ; ne coupe pas une fonction C (SQLite, Argon2).
 static void lua_time_hook(lua_State *L, lua_Debug *ar){
 	(void)ar;
 	struct timespec now;
@@ -179,7 +171,7 @@ void handle_lua(int client, const char *ip, const char *method, const char *path
 
 	if (luaL_dofile(L, "app.lua") != LUA_OK){
 		fprintf(stderr, "app.lua: %s\n", lua_tostring(L, -1));
-		send_error(client, 500, "Internal Server Error");
+		send_error(client, 500);
 		lua_close(L);
 		return;
 	}
@@ -196,7 +188,7 @@ void handle_lua(int client, const char *ip, const char *method, const char *path
 
 	if (lua_pcall(L, 1, 3, 0) != LUA_OK){
 		fprintf(stderr, "handle(): %s\n", lua_tostring(L, -1));
-		send_error(client, 500, "Internal Server Error");
+		send_error(client, 500);
 		lua_close(L);
 		return;
 	}
@@ -207,7 +199,7 @@ void handle_lua(int client, const char *ip, const char *method, const char *path
 	if (!lua_isinteger(L, status_idx) || !lua_istable(L, headers_idx)
 	    || !(lua_isstring(L, body_idx) || lua_isnil(L, body_idx))){
 		fprintf(stderr, "handle() doit renvoyer status (entier), en-têtes (table), corps (chaîne)\n");
-		send_error(client, 500, "Internal Server Error");
+		send_error(client, 500);
 		lua_close(L);
 		return;
 	}
@@ -221,7 +213,7 @@ void handle_lua(int client, const char *ip, const char *method, const char *path
 	size_t hlen;
 	if (build_headers(L, headers_idx, status, len, header, sizeof(header), &hlen) < 0){
 		fprintf(stderr, "handle(): en-têtes invalides (nom vide, retour à la ligne ou trop longs)\n");
-		send_error(client, 500, "Internal Server Error");
+		send_error(client, 500);
 		lua_close(L);
 		return;
 	}

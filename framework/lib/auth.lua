@@ -4,8 +4,6 @@ local db = require("lib.db")
 local util = require("lib.util")
 local config = require("lib.config")
 
--- Les tables (users, sessions...) ne sont créées que si auth = true dans config.lua :
--- sans ce réglage, la première requête SQL échouerait avec un message obscur
 if not config.auth then
     error("lib.auth est utilisé, mais auth = true est absent de config.lua (tables des comptes non créées)", 0)
 end
@@ -42,14 +40,13 @@ function auth.verify_password(hash, password)
     return ok
 end
 
--- Appelée quand l'utilisateur n'existe pas : un hachage avec les mêmes paramètres coûte
--- autant qu'une vérification, la réponse prend donc le même temps et on ne peut pas
--- deviner quels comptes existent en chronométrant.
+-- Compte inconnu : un hachage coûte autant qu'une vérification, donc même temps de réponse
+-- (on ne peut pas deviner quels comptes existent en chronométrant)
 function auth.dummy_verify(password)
     auth.hash_password(password)
 end
 
--- Crée une session pour user_id et renvoie l'en-tête Set-Cookie à envoyer
+-- -> en-tête Set-Cookie
 function auth.create_session(user_id)
     local token = random_hex(32)
     local now = os.time()
@@ -59,8 +56,7 @@ function auth.create_session(user_id)
     return auth.session_cookie(token, config.session_duration)
 end
 
--- En-tête Set-Cookie. HttpOnly : invisible pour le JavaScript de la page.
--- SameSite=Lax : pas envoyé par les formulaires POST d'un autre site (CSRF).
+-- HttpOnly : invisible pour le JavaScript ; SameSite=Lax : pas envoyé en POST depuis un autre site
 function auth.session_cookie(token, max_age)
     local cookie = "session=" .. token .. "; Path=/; Max-Age=" .. max_age .. "; HttpOnly; SameSite=Lax"
     if config.cookie_secure then cookie = cookie .. "; Secure" end
@@ -84,7 +80,7 @@ function auth.current_user(req)
     ]], token, os.time())
 end
 
--- Supprime la session de la requête et renvoie l'en-tête Set-Cookie qui efface le cookie
+-- -> Set-Cookie qui efface le cookie
 function auth.destroy_session(req)
     local token = session_token(req)
     if token then
@@ -93,28 +89,22 @@ function auth.destroy_session(req)
     return auth.session_cookie("", 0)
 end
 
-function auth.too_many_failures(ip)
-    local row = db.query_one("SELECT count(*) AS n FROM login_failures WHERE ip = ? AND time > ?",
-                             ip, os.time() - config.login_failure_window)
-    return row.n >= config.login_max_failures
+-- Limitation par IP : événements récents dans la table tbl (nom écrit dans le code, jamais
+-- venu d'un visiteur, d'où la concaténation)
+local function too_many(tbl, ip, max, window)
+    local row = db.query_one("SELECT count(*) AS n FROM " .. tbl .. " WHERE ip = ? AND time > ?", ip, os.time() - window)
+    return row.n >= max
 end
 
-function auth.too_many_registrations(ip)
-    local row = db.query_one("SELECT count(*) AS n FROM registrations WHERE ip = ? AND time > ?",
-                             ip, os.time() - config.register_window)
-    return row.n >= config.register_max_per_ip
-end
-
-function auth.record_registration(ip)
+local function record(tbl, ip, window)
     local now = os.time()
-    db.exec("DELETE FROM registrations WHERE time <= ?", now - config.register_window)
-    db.exec("INSERT INTO registrations(ip, time) VALUES (?, ?)", ip, now)
+    db.exec("DELETE FROM " .. tbl .. " WHERE time <= ?", now - window)
+    db.exec("INSERT INTO " .. tbl .. "(ip, time) VALUES (?, ?)", ip, now)
 end
 
-function auth.record_failure(ip)
-    local now = os.time()
-    db.exec("DELETE FROM login_failures WHERE time <= ?", now - config.login_failure_window)
-    db.exec("INSERT INTO login_failures(ip, time) VALUES (?, ?)", ip, now)
-end
+function auth.too_many_failures(ip) return too_many("login_failures", ip, config.login_max_failures, config.login_failure_window) end
+function auth.record_failure(ip) record("login_failures", ip, config.login_failure_window) end
+function auth.too_many_registrations(ip) return too_many("registrations", ip, config.register_max_per_ip, config.register_window) end
+function auth.record_registration(ip) record("registrations", ip, config.register_window) end
 
 return auth

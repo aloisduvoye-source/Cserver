@@ -1,11 +1,9 @@
--- Validation des champs reçus. En cas de problème, la route est interrompue
--- par une erreur 400 avec un message lisible ; sinon la valeur est renvoyée.
---   local text = check.text(req.form.message, "message", 1, 2000)
+-- Renvoie la valeur si elle est valide, sinon interrompt la route (400 et message lisible)
 local http = require("lib.http")
 
 local check = {}
 
--- Chaîne de min à max caractères (UTF-8, un « é » compte pour 1)
+-- min à max caractères UTF-8 (« é » compte pour 1)
 function check.text(value, name, min, max)
     min, max = min or 1, max or math.huge
     if value == nil or value == "" then
@@ -21,7 +19,6 @@ function check.text(value, name, min, max)
     return value
 end
 
--- Entier entre min et max (accepte "42" venant d'un formulaire)
 function check.integer(value, name, min, max)
     local n = math.tointeger(tonumber(value))
     if not n then http.fail(400, name .. " : nombre entier attendu") end
@@ -30,7 +27,6 @@ function check.integer(value, name, min, max)
     return n
 end
 
--- Chaîne entière conforme à un motif Lua, ex. "^[%w_%-]+$"
 function check.match(value, name, pattern, message)
     if type(value) ~= "string" or not value:match(pattern) then
         http.fail(400, message or (name .. " invalide"))

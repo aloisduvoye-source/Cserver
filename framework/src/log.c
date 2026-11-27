@@ -5,8 +5,7 @@
 
 struct journal journal;
 
-// Les caractères de contrôle du chemin deviennent '?' : un chemin forgé ne doit pas
-// pouvoir envoyer de séquences d'échappement au terminal qui affiche le journal.
+// Caractères de contrôle remplacés par '?' : pas de séquence d'échappement vers le terminal
 void log_request(const char *ip, const char *method, const char *path, int status, double ms){
 	char date[32];
 	time_t now = time(NULL);

@@ -16,16 +16,13 @@ end
 function db.open()
     local conn = assert(sqlite3.open(config.db_path))
     conn:busy_timeout(config.db_busy_timeout)
-    -- SQLite n'applique les REFERENCES (ex. ON DELETE CASCADE des sessions) que si chaque
-    -- connexion le demande
+    -- sinon SQLite n'applique pas les REFERENCES (ON DELETE CASCADE)
     conn:exec("PRAGMA foreign_keys = ON")
     return conn
 end
 
--- Requêtes en une ligne. Toutes utilisent des requêtes préparées : les
--- valeurs passées après le SQL ne sont jamais collées dans la requête.
--- La connexion est ouverte au premier appel et fermée par le routeur à la
--- fin de la requête HTTP (db.close()).
+-- Requêtes préparées (valeurs jamais collées dans le SQL) ; une connexion par requête HTTP,
+-- ouverte au premier appel, fermée par le routeur
 
 local current = nil
 
@@ -51,8 +48,7 @@ local function prepare(sql, ...)
     return stmt
 end
 
--- Toutes les lignes : { { colonne = valeur, ... }, ... } (tableau vide si aucune)
---   db.query("SELECT nom, date FROM messages WHERE nom = ?", nom)
+-- db.query("SELECT ... WHERE nom = ?", nom) -> { { colonne = valeur }, ... }
 function db.query(sql, ...)
     local stmt = prepare(sql, ...)
     local rows = {}
@@ -62,7 +58,6 @@ function db.query(sql, ...)
 end
 
 -- Première ligne, ou nil
---   local user = db.query_one("SELECT * FROM users WHERE id = ?", id)
 function db.query_one(sql, ...)
     local stmt = prepare(sql, ...)
     local row = nil
@@ -71,8 +66,7 @@ function db.query_one(sql, ...)
     return row
 end
 
--- INSERT / UPDATE / DELETE. Renvoie le nombre de lignes touchées et l'id inséré.
---   local _, id = db.exec("INSERT INTO messages(nom, texte) VALUES (?, ?)", nom, texte)
+-- INSERT / UPDATE / DELETE -> lignes touchées, id inséré
 local function run(sql, ...)
     local stmt = prepare(sql, ...)
     local rc = stmt:step()
@@ -88,10 +82,7 @@ function db.exec(sql, ...)
     return conn():changes(), conn():last_insert_rowid()
 end
 
--- Comme db.exec, mais une violation de contrainte (UNIQUE, NOT NULL...) renvoie
--- nil + message au lieu de lever une erreur. Les autres erreurs restent des erreurs.
---   local changes, id = db.try_exec("INSERT INTO users(username) VALUES (?)", name)
---   if not changes then http.fail(409, "déjà pris") end
+-- Comme exec, mais une contrainte violée (UNIQUE...) renvoie nil, message
 function db.try_exec(sql, ...)
     local rc = run(sql, ...)
     if rc == sqlite3.CONSTRAINT then
@@ -103,8 +94,7 @@ function db.try_exec(sql, ...)
     return conn():changes(), conn():last_insert_rowid()
 end
 
--- Exécute fn() dans une transaction : tout est validé, ou rien si fn lève une erreur
--- (y compris http.fail). Renvoie ce que renvoie fn.
+-- Tout ou rien : annulé si fn lève une erreur (http.fail compris)
 function db.transaction(fn)
     db.exec("BEGIN IMMEDIATE")
     local results = table.pack(pcall(fn))
@@ -116,13 +106,10 @@ function db.transaction(fn)
     error(results[2], 0)
 end
 
--- Dossier de ce fichier (framework/lib/), pour trouver les schémas du framework quel
--- que soit le dossier de l'application
+-- framework/lib/, quel que soit le dossier de l'application
 local LIB_DIR = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$")
 
--- Schémas du framework, appliqués avant celui de l'application seulement si le module
--- correspondant est activé dans config.lua (les migrations de l'application peuvent
--- ainsi modifier ces tables, ex. ajouter une colonne à users)
+-- Appliqués si le module est activé, avant l'application (ses migrations peuvent les modifier)
 local FRAMEWORK_SCHEMAS = {
     { enabled = function() return config.auth end, file = "schema/auth.sql" },
 }
@@ -133,11 +120,8 @@ local function file_exists(path)
     return f ~= nil
 end
 
--- Migrations : modifications des tables existantes (ALTER TABLE...), que le schéma ne
--- sait pas faire avec IF NOT EXISTS. Fichiers numérotés config.migrations_dir/001.sql,
--- 002.sql... ; la base retient le numéro de la dernière appliquée (PRAGMA user_version).
--- Chaque migration s'applique dans une transaction avec son numéro : tout ou rien.
--- (pas de BEGIN/COMMIT dans les fichiers de migration : le framework s'en charge)
+-- migrations_dir/001.sql, 002.sql... (ALTER TABLE, que IF NOT EXISTS ne sait pas faire) : chacune
+-- dans une transaction avec PRAGMA user_version (pas de BEGIN/COMMIT dans les fichiers)
 local function migrate(conn)
     local version = 0
     for row in conn:nrows("PRAGMA user_version") do version = row.user_version end
@@ -157,9 +141,7 @@ local function migrate(conn)
     end
 end
 
--- Applique les schémas du framework, celui de l'application (config.schema_path), puis
--- les migrations de l'application. Appelée une seule fois, au démarrage du serveur
--- (init() dans app.lua)
+-- Au démarrage : schémas du framework, de l'application, puis migrations
 function db.init()
     local conn = db.open()
     local function apply(path)

@@ -10,23 +10,19 @@
 #include "http.h"
 #include "log.h"
 
+static const char *mime_types[][2] = {
+	{ ".html", "text/html" }, { ".css", "text/css" }, { ".js", "text/javascript" },
+	{ ".json", "application/json" }, { ".txt", "text/plain; charset=utf-8" },
+	{ ".png", "image/png" }, { ".jpg", "image/jpeg" }, { ".jpeg", "image/jpeg" },
+	{ ".gif", "image/gif" }, { ".webp", "image/webp" }, { ".svg", "image/svg+xml" },
+	{ ".ico", "image/x-icon" }, { ".woff2", "font/woff2" },
+};
+
 const char *content_type(const char *filename){
 	const char *dot = strrchr(filename, '.');
-	if (dot == NULL) return "text/plain";
-	// strcasecmp : ".JPG" est reconnu comme ".jpg"
-	if (strcasecmp(dot, ".html") == 0) return "text/html";
-	if (strcasecmp(dot, ".css") == 0) return "text/css";
-	if (strcasecmp(dot, ".js") == 0) return "text/javascript";
-	if (strcasecmp(dot, ".json") == 0) return "application/json";
-	if (strcasecmp(dot, ".txt") == 0) return "text/plain; charset=utf-8";
-	if (strcasecmp(dot, ".png") == 0) return "image/png";
-	if (strcasecmp(dot, ".jpg") == 0) return "image/jpeg";
-	if (strcasecmp(dot, ".jpeg") == 0) return "image/jpeg";
-	if (strcasecmp(dot, ".gif") == 0) return "image/gif";
-	if (strcasecmp(dot, ".webp") == 0) return "image/webp";
-	if (strcasecmp(dot, ".svg") == 0) return "image/svg+xml";
-	if (strcasecmp(dot, ".ico") == 0) return "image/x-icon";
-	if (strcasecmp(dot, ".woff2") == 0) return "font/woff2";
+	for (size_t i = 0; dot != NULL && i < sizeof(mime_types) / sizeof(mime_types[0]); i++){
+		if (strcasecmp(dot, mime_types[i][0]) == 0) return mime_types[i][1];   // .JPG = .jpg
+	}
 	return "text/plain";
 }
 
@@ -44,7 +40,7 @@ void serve_static(int client, const char *path){
 	int file = -1;
 
 	if (stat(filename, &info) <0 || !S_ISREG(info.st_mode) || (file = open(filename, O_RDONLY)) < 0){
-		send_404(client);
+		send_error(client, 404);
 		return;
 	}
 

@@ -9,32 +9,42 @@
 
 struct config cfg = { 8080, "127.0.0.1", 100, 65536, 5, 10, "public", 2, 100, 10 };
 
-// Lit l'entier key de la table au sommet de la pile. Absent : out est gardé.
-static int config_int(lua_State *L, const char *key, int *out, int min, int max){
-	int ok = 0;
-	lua_getfield(L, -1, key);
-	if (lua_isnil(L, -1)){
-		ok = 1;
-	} else if (lua_isinteger(L, -1)){
-		lua_Integer v = lua_tointeger(L, -1);
-		if (v >= min && v <= max){ *out = (int)v; ok = 1; }
-	}
-	if (!ok) fprintf(stderr, "config.lua : %s doit être un entier entre %d et %d\n", key, min, max);
-	lua_pop(L, 1);
-	return ok ? 0 : -1;
-}
+// Clés lues dans config.lua : un entier (borné) ou une chaîne (size = taille du tampon)
+static const struct option {
+	const char *name;
+	void *value;
+	size_t size;   // 0 : entier
+	int min, max;
+} options[] = {
+	{ "port",              &cfg.port,              0, 1, 65535 },
+	{ "bind_address",      cfg.bind_address,       sizeof(cfg.bind_address), 0, 0 },
+	{ "max_clients",       &cfg.max_clients,       0, 1, 100000 },
+	{ "max_request",       &cfg.max_request,       0, 1024, 64 * 1024 * 1024 },
+	{ "timeout",           &cfg.timeout,           0, 1, 3600 },
+	{ "backlog",           &cfg.backlog,           0, 1, 65535 },
+	{ "webmedia",          cfg.webmedia,           sizeof(cfg.webmedia), 0, 0 },
+	{ "keepalive_timeout", &cfg.keepalive_timeout, 0, 1, 3600 },
+	{ "keepalive_max",     &cfg.keepalive_max,     0, 1, 100000 },
+	{ "lua_timeout",       &cfg.lua_timeout,       0, 1, 3600 },
+};
+#define OPTION_COUNT (sizeof(options) / sizeof(options[0]))
 
-static int config_string(lua_State *L, const char *key, char *out, size_t size){
+// Lit l'option o dans la table au sommet de la pile. Absente : la valeur par défaut reste.
+static int read_option(lua_State *L, const struct option *o){
 	int ok = 0;
-	lua_getfield(L, -1, key);
+	lua_getfield(L, -1, o->name);
 	if (lua_isnil(L, -1)){
 		ok = 1;
-	} else if (lua_type(L, -1) == LUA_TSTRING){
+	} else if (o->size == 0 && lua_isinteger(L, -1)){
+		lua_Integer v = lua_tointeger(L, -1);
+		if (v >= o->min && v <= o->max){ *(int *)o->value = (int)v; ok = 1; }
+	} else if (o->size > 0 && lua_type(L, -1) == LUA_TSTRING){
 		size_t len;
 		const char *s = lua_tolstring(L, -1, &len);
-		if (len > 0 && len < size){ memcpy(out, s, len + 1); ok = 1; }
+		if (len > 0 && len < o->size){ memcpy(o->value, s, len + 1); ok = 1; }
 	}
-	if (!ok) fprintf(stderr, "config.lua : %s doit être une chaîne non vide de moins de %zu caractères\n", key, size);
+	if (!ok && o->size == 0) fprintf(stderr, "config.lua : %s doit être un entier entre %d et %d\n", o->name, o->min, o->max);
+	if (!ok && o->size > 0)  fprintf(stderr, "config.lua : %s doit être une chaîne de 1 à %zu caractères\n", o->name, o->size - 1);
 	lua_pop(L, 1);
 	return ok ? 0 : -1;
 }
@@ -43,46 +53,23 @@ int load_config(void){
 	if (access("config.lua", F_OK) != 0) return 0;
 
 	lua_State *L = new_lua_state();
-	if (luaL_dofile(L, "config.lua") != LUA_OK){
-		fprintf(stderr, "config.lua : %s\n", lua_tostring(L, -1));
-		lua_close(L);
-		return -1;
+	int err = luaL_dofile(L, "config.lua") != LUA_OK || !lua_istable(L, -1);
+	if (err){
+		fprintf(stderr, "config.lua doit renvoyer une table : %s\n", lua_isstring(L, -1) ? lua_tostring(L, -1) : "return { ... }");
+	} else {
+		for (size_t i = 0; i < OPTION_COUNT; i++) err |= read_option(L, &options[i]);
 	}
-	if (!lua_istable(L, -1)){
-		fprintf(stderr, "config.lua doit renvoyer une table : return { ... }\n");
-		lua_close(L);
-		return -1;
-	}
-
-	int err = 0;
-	err |= config_int(L, "port", &cfg.port, 1, 65535);
-	err |= config_string(L, "bind_address", cfg.bind_address, sizeof(cfg.bind_address));
-	err |= config_int(L, "max_clients", &cfg.max_clients, 1, 100000);
-	err |= config_int(L, "max_request", &cfg.max_request, 1024, 64 * 1024 * 1024);
-	err |= config_int(L, "timeout", &cfg.timeout, 1, 3600);
-	err |= config_int(L, "backlog", &cfg.backlog, 1, 65535);
-	err |= config_string(L, "webmedia", cfg.webmedia, sizeof(cfg.webmedia));
-	err |= config_int(L, "keepalive_timeout", &cfg.keepalive_timeout, 1, 3600);
-	err |= config_int(L, "keepalive_max", &cfg.keepalive_max, 1, 100000);
-	err |= config_int(L, "lua_timeout", &cfg.lua_timeout, 1, 3600);
 	lua_close(L);
 	return err ? -1 : 0;
 }
 
 int print_config(const char *key){
-	if (strcmp(key, "port") == 0)              printf("%d\n", cfg.port);
-	else if (strcmp(key, "bind_address") == 0) printf("%s\n", cfg.bind_address);
-	else if (strcmp(key, "max_clients") == 0)  printf("%d\n", cfg.max_clients);
-	else if (strcmp(key, "max_request") == 0)  printf("%d\n", cfg.max_request);
-	else if (strcmp(key, "timeout") == 0)      printf("%d\n", cfg.timeout);
-	else if (strcmp(key, "backlog") == 0)      printf("%d\n", cfg.backlog);
-	else if (strcmp(key, "webmedia") == 0)     printf("%s\n", cfg.webmedia);
-	else if (strcmp(key, "keepalive_timeout") == 0) printf("%d\n", cfg.keepalive_timeout);
-	else if (strcmp(key, "keepalive_max") == 0)     printf("%d\n", cfg.keepalive_max);
-	else if (strcmp(key, "lua_timeout") == 0)       printf("%d\n", cfg.lua_timeout);
-	else {
-		fprintf(stderr, "clé inconnue : %s\n", key);
-		return -1;
+	for (size_t i = 0; i < OPTION_COUNT; i++){
+		if (strcmp(key, options[i].name) != 0) continue;
+		if (options[i].size == 0) printf("%d\n", *(int *)options[i].value);
+		else printf("%s\n", (char *)options[i].value);
+		return 0;
 	}
-	return 0;
+	fprintf(stderr, "clé inconnue : %s\n", key);
+	return -1;
 }

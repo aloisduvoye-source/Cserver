@@ -1,14 +1,13 @@
 local util = {}
 
--- Décode une valeur de formulaire : "+" -> espace, "%XX" -> caractère
+-- "+" -> espace, "%XX" -> caractère
 function util.url_decode(s)
     s = s:gsub("%+", " ")
     s = s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
     return s
 end
 
--- "nom=a&message=b" -> { nom = "a", message = "b" }
--- Sert aussi pour la query string (req.query_string)
+-- "nom=a&message=b" -> { nom = "a", message = "b" } (formulaires et query string)
 function util.parse_form(s)
     local form = {}
     for k, v in s:gmatch("([^&=]+)=([^&]*)") do
@@ -26,9 +25,8 @@ function util.parse_cookies(header)
     return cookies
 end
 
--- Adresse du visiteur. Derrière Caddy, req.ip vaut 127.0.0.1 et la vraie adresse
--- est la dernière entrée de X-Forwarded-For (celle ajoutée par Caddy). On ne lit
--- cet en-tête que pour les connexions locales : un client distant pourrait l'inventer.
+-- Derrière Caddy : dernière entrée de X-Forwarded-For, lue seulement si la connexion est locale
+-- (un client distant pourrait l'inventer)
 function util.client_ip(req)
     local forwarded = req.headers["x-forwarded-for"]
     if req.ip == "127.0.0.1" and forwarded then
