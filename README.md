@@ -51,4 +51,6 @@ make new DIR=~/nouveauProjet   # nouveau projet : framework + application minima
 
 ## Configuration
 
+Modules du framework : le noyau (`router`, `http`, `json`, `util`, `config`) est toujours chargé ; `check` et `db` (SQLite) seulement si une route ou `init()` les utilise ; `auth` (comptes, sessions, Argon2) seulement avec `auth = true` dans `config.lua`, qui crée aussi ses tables au démarrage.
+
 Les réglages sont dans `app/config.lua` (une clé absente prend sa valeur par défaut, une clé inconnue empêche le démarrage). Il suffit de redémarrer le serveur après une modification, sans recompiler. `./server --get port` affiche la valeur réellement utilisée.

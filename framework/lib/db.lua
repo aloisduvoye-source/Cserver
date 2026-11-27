@@ -120,7 +120,12 @@ end
 -- que soit le dossier de l'application
 local LIB_DIR = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$")
 
-local FRAMEWORK_SCHEMAS = { "schema/auth.sql" }
+-- Schémas du framework, appliqués avant celui de l'application seulement si le module
+-- correspondant est activé dans config.lua (les migrations de l'application peuvent
+-- ainsi modifier ces tables, ex. ajouter une colonne à users)
+local FRAMEWORK_SCHEMAS = {
+    { enabled = function() return config.auth end, file = "schema/auth.sql" },
+}
 
 local function file_exists(path)
     local f = io.open(path, "r")
@@ -163,8 +168,8 @@ function db.init()
             error(path .. ": " .. err)
         end
     end
-    for _, name in ipairs(FRAMEWORK_SCHEMAS) do
-        apply(LIB_DIR .. "/" .. name)
+    for _, schema in ipairs(FRAMEWORK_SCHEMAS) do
+        if schema.enabled() then apply(LIB_DIR .. "/" .. schema.file) end
     end
     apply(config.schema_path)
     migrate(conn)

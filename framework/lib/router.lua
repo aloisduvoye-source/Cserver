@@ -18,7 +18,6 @@
 local http = require("lib.http")
 local json = require("lib.json")
 local util = require("lib.util")
-local db = require("lib.db")
 
 local router = {}
 
@@ -175,7 +174,10 @@ function router.handle(routes, req)
     req = prepare(req)
     req.params = params
     local results = table.pack(xpcall(action, on_error, req))
-    db.close()
+    -- Ferme la connexion SQLite de la requête, seulement si une route a chargé lib.db :
+    -- un site sans base n'a ainsi pas besoin de SQLite
+    local db = package.loaded["lib.db"]
+    if db then db.close() end
 
     if results[1] then
         return finish(table.unpack(results, 2, results.n))

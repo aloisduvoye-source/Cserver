@@ -31,6 +31,7 @@ return {
     register_max_per_ip = 5,        -- comptes créés par IP...
     register_window = 3600,         -- ...sur cette durée en secondes
     cookie_secure = true,
+    auth = false,                   -- true pour les comptes et sessions (framework/lib/auth.lua)
 
     -- Administration (lu par app/util/roles.lua, si l'application gère des rôles) : comptes qui ont le rôle admin
     admin_users = {},

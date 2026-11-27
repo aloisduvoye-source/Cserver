@@ -4,8 +4,8 @@
 local hello = {}
 
 function hello.get(req)
-    local user = req:user()
-    local nom = req.params.nom or (user and user.username) or "visiteur"
+    -- Avec auth = true dans config.lua, req:user() donnerait l'utilisateur connecté
+    local nom = req.params.nom or "visiteur"
     return { message = "bonjour " .. nom }
 end
 

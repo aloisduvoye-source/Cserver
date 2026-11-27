@@ -4,6 +4,12 @@ local db = require("lib.db")
 local util = require("lib.util")
 local config = require("lib.config")
 
+-- Les tables (users, sessions...) ne sont créées que si auth = true dans config.lua :
+-- sans ce réglage, la première requête SQL échouerait avec un message obscur
+if not config.auth then
+    error("lib.auth est utilisé, mais auth = true est absent de config.lua (tables des comptes non créées)", 0)
+end
+
 local auth = {}
 
 -- Paramètres Argon2id recommandés par l'OWASP : 19 Mo de mémoire, 2 passes
