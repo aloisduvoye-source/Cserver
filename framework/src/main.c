@@ -1,3 +1,4 @@
+#define _GNU_SOURCE   // ppoll()
 // Point d'entrée : lit la config, ouvre le port, puis accepte les connexions et confie
 // chacune à un processus enfant. Le traitement d'une requête est dans http.c.
 #include<stdio.h>
@@ -14,6 +15,7 @@
 #include<sys/wait.h>
 #include<netinet/in.h>
 #include<arpa/inet.h>
+#include<poll.h>
 
 #include "config.h"
 #include "http.h"
@@ -21,20 +23,66 @@
 #include "lua_bridge.h"
 
 #define DEFAULT_APP "app"   // dossier de l'application si aucun n'est donné : ./server [dossier]
+#define SHUTDOWN_GRACE_MS 2000   // à l'arrêt : temps laissé aux requêtes en cours
 
 // Nombre de processus enfants en cours. Modifié par le gestionnaire de SIGCHLD :
 // volatile pour que le compilateur relise toujours la vraie valeur.
 static volatile sig_atomic_t active_children = 0;
+
+// pid des enfants en cours (0 = case libre), pour pouvoir les arrêter à l'arrêt du serveur.
+// Pas de kill() sur tout le groupe de processus : make run ou le script de test en font
+// partie et seraient tués avec.
+static pid_t *children = NULL;
+
+// Mis à 1 par SIGTERM ou SIGINT (Ctrl+C, make free) : le parent arrête d'accepter
+static volatile sig_atomic_t stop_requested = 0;
 
 // Appelé quand un enfant se termine : on le récupère (pas de zombie) et on le décompte.
 // waitpid en boucle, car plusieurs fins d'enfants peuvent n'envoyer qu'un seul signal.
 static void on_child_exit(int sig){
 	(void)sig;
 	int saved_errno = errno;   // waitpid peut modifier errno, que le code interrompu utilise peut-être
-	while (waitpid(-1, NULL, WNOHANG) > 0){
+	pid_t pid;
+	while ((pid = waitpid(-1, NULL, WNOHANG)) > 0){
 		active_children--;
+		for (int i = 0; i < cfg.max_clients; i++){
+			if (children[i] == pid){ children[i] = 0; break; }
+		}
 	}
 	errno = saved_errno;
+}
+
+static void on_stop(int sig){
+	(void)sig;
+	stop_requested = 1;
+}
+
+// Attend que tous les enfants soient terminés, au plus ms millisecondes
+static void wait_children(int ms){
+	struct timespec pause = { .tv_sec = 0, .tv_nsec = 50 * 1000000 };
+	for (int waited = 0; active_children > 0 && waited < ms; waited += 50){
+		nanosleep(&pause, NULL);
+	}
+}
+
+// Arrêt propre : plus de nouvelles connexions, SHUTDOWN_GRACE_MS pour finir les requêtes
+// en cours, puis SIGTERM aux enfants restants (et SIGKILL s'ils résistent)
+static void shutdown_server(int server){
+	close(server);
+	printf("arrêt demandé : %d connexion(s) en cours\n", (int)active_children);
+	wait_children(SHUTDOWN_GRACE_MS);
+	if (active_children > 0){
+		printf("arrêt : %d connexion(s) interrompue(s)\n", (int)active_children);
+		for (int i = 0; i < cfg.max_clients; i++){
+			if (children[i] > 0) kill(children[i], SIGTERM);
+		}
+		wait_children(1000);
+		for (int i = 0; i < cfg.max_clients; i++){
+			if (children[i] > 0) kill(children[i], SIGKILL);
+		}
+		wait_children(1000);
+	}
+	printf("serveur arrêté\n");
 }
 
 int main(int argc, char **argv){
@@ -51,6 +99,21 @@ int main(int argc, char **argv){
 	sigset_t chld;
 	sigemptyset(&chld);
 	sigaddset(&chld, SIGCHLD);
+	// SIGTERM / SIGINT : arrêt propre. Bloqués en temps normal, ils ne sont acceptés que
+	// pendant l'attente d'une connexion (ppoll), pour ne jamais tomber entre la vérification
+	// de stop_requested et un appel bloquant.
+	struct sigaction stop;
+	memset(&stop, 0, sizeof(stop));
+	stop.sa_handler = on_stop;
+	sigemptyset(&stop.sa_mask);
+	sigaction(SIGTERM, &stop, NULL);
+	sigaction(SIGINT, &stop, NULL);
+	sigset_t stop_signals, wait_mask;
+	sigemptyset(&stop_signals);
+	sigaddset(&stop_signals, SIGTERM);
+	sigaddset(&stop_signals, SIGINT);
+	sigprocmask(SIG_BLOCK, &stop_signals, &wait_mask);
+
 	// Écrire vers un client qui a fermé la connexion ne doit pas tuer le processus :
 	// write() renvoie alors une erreur (EPIPE), gérée par write_all
 	signal(SIGPIPE, SIG_IGN);
@@ -92,6 +155,11 @@ int main(int argc, char **argv){
 	if (get_key != NULL){
 		exit(print_config(get_key) == 0 ? 0 : 1);
 	}
+	children = calloc(cfg.max_clients, sizeof(pid_t));
+	if (children == NULL){
+		perror("calloc");
+		exit(1);
+	}
 
 	if (init_lua() < 0){
 		fprintf(stderr, "échec de l'initialisation, arrêt\n");
@@ -127,7 +195,13 @@ int main(int argc, char **argv){
 	}
 
 	printf("listening on %s:%d\n", cfg.bind_address, cfg.port);
-	while (1){
+	struct pollfd listening = { .fd = server, .events = POLLIN };
+	while (!stop_requested){
+		// Attend une connexion, avec SIGTERM/SIGINT autorisés seulement pendant cette attente
+		if (ppoll(&listening, 1, NULL, &wait_mask) < 0){
+			if (errno != EINTR) perror("ppoll");
+			continue;
+		}
 
 		struct sockaddr_in client_addr;
 		socklen_t addr_len = sizeof(client_addr);
@@ -163,13 +237,21 @@ int main(int argc, char **argv){
 
 		if (pid > 0){
 			active_children++;
+			for (int i = 0; i < cfg.max_clients; i++){
+				if (children[i] == 0){ children[i] = pid; break; }
+			}
 			sigprocmask(SIG_UNBLOCK, &chld, NULL);
 		}
 
 		if (pid == 0){
-			// L'enfant n'a pas d'enfants : il remet SIGCHLD par défaut et le débloque
+			// L'enfant n'a pas d'enfants : il remet SIGCHLD par défaut et le débloque. SIGTERM
+			// et SIGINT reprennent leur effet par défaut (arrêt), pour que le parent puisse
+			// l'arrêter.
 			signal(SIGCHLD, SIG_DFL);
+			signal(SIGTERM, SIG_DFL);
+			signal(SIGINT, SIG_DFL);
 			sigprocmask(SIG_UNBLOCK, &chld, NULL);
+			sigprocmask(SIG_UNBLOCK, &stop_signals, NULL);
 			close(server);
 
 			// Un client qui ne lit rien pendant cfg.timeout secondes est abandonné (le délai de
@@ -185,5 +267,6 @@ int main(int argc, char **argv){
 		close(client);
 	}
 
+	shutdown_server(server);
 	return 0;
 }

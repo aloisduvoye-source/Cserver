@@ -26,7 +26,7 @@ local defaults = {
 local server_keys = {
     port = true, bind_address = true, max_clients = true, max_request = true,
     timeout = true, backlog = true, webmedia = true,
-    keepalive_timeout = true, keepalive_max = true,
+    keepalive_timeout = true, keepalive_max = true, lua_timeout = true,
 }
 
 local config = {}

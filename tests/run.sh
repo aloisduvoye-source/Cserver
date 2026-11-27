@@ -195,6 +195,71 @@ header "page admin jamais mise en cache" "Cache-Control: no-store" -b "$JAR_ADMI
 expect "pas de copie statique (admin.html)" 404 "$URL/admin.html"
 expect "dossier private/ non servi"     404 "$URL/private/admin.html"
 
+echo "== corrections de l'audit"
+# Requête brute (octets exacts) sur une connexion : affiche toute la réponse
+raw() { timeout 10 bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT; printf '%s' \"\$1\" >&3; cat <&3" _ "$1"; }
+# La réponse se termine-t-elle juste après les en-têtes (aucun corps) ?
+sans_corps() { [ "$(tail -c 4 | od -An -c | tr -d ' ')" = '\r\n\r\n' ]; }
+
+# Cible sans / initial : "public" + "_old/..." donnait un dossier voisin
+mkdir -p "$TMP/app/public_old" && echo "secret" > "$TMP/app/public_old/secret.txt"
+CODE=$(raw $'GET _old/secret.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' | head -1 | cut -d' ' -f2)
+[ "$CODE" = "400" ] && ok "cible sans / refusée (dossier voisin inaccessible)" || fail "cible sans / : $CODE"
+
+# HEAD : mêmes en-têtes que GET, sans le corps
+expect "HEAD sur un fichier"            200 -I "$URL/css/commun.css"
+raw $'HEAD /css/commun.css HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' > "$TMP/head"
+grep -qa "Content-Length: $(stat -c %s "$TMP/app/public/css/commun.css")" "$TMP/head" && ok "HEAD : taille du fichier annoncée" || fail "HEAD : Content-Length absent ou faux"
+sans_corps < "$TMP/head" && ok "HEAD fichier : aucun corps envoyé" || fail "HEAD fichier : corps envoyé ($(wc -c < "$TMP/head") octets)"
+raw $'HEAD /api/stats HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' | sans_corps && ok "HEAD route Lua : aucun corps envoyé" || fail "HEAD route Lua : corps envoyé"
+raw $'HEAD /nope HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' | sans_corps && ok "HEAD 404 : aucun corps envoyé" || fail "HEAD 404 : corps envoyé"
+REPONSES=$(raw $'HEAD /css/commun.css HTTP/1.1\r\nHost: x\r\n\r\nGET /nope HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' | grep -a '^HTTP/1.1' | cut -d' ' -f2 | tr '\n' ' ')
+[ "$REPONSES" = "200 404 " ] && ok "HEAD puis GET sur la même connexion" || fail "HEAD puis GET : « $REPONSES »"
+
+# Fichiers statiques : seulement GET et HEAD
+expect "POST sur un fichier statique"   405 -d 'x=1' "$URL/index.html"
+header "405 : méthodes permises"        "Allow: GET, HEAD" -X DELETE "$URL/index.html"
+
+# Client lent : un octet par seconde, la requête entière doit arriver en $TIMEOUT s
+DEBUT=$(date +%s)
+# La réponse est lue en arrière-plan pendant l'envoi : une fois la connexion fermée par le
+# serveur, l'octet suivant provoque un RST qui effacerait une réponse pas encore lue
+REPONSE=$(timeout $((TIMEOUT + 10)) bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT
+cat <&3 & LECTEUR=\$!
+for c in G E T ' ' / ' ' H T T P / 1 . 1; do printf '%s' \"\$c\" >&3 2>/dev/null || break; sleep 1; done
+wait \$LECTEUR" 2>/dev/null | head -1 | cut -d' ' -f2)
+DUREE=$(( $(date +%s) - DEBUT ))
+[ "$REPONSE" = "408" ] && [ "$DUREE" -le $((TIMEOUT + 3)) ] && ok "client lent coupé (408 après ${DUREE} s)" || fail "client lent : réponse « $REPONSE » après ${DUREE} s"
+
+# Route Lua sans fin : interrompue après lua_timeout (route ajoutée à la copie de test)
+LUA_TIMEOUT=$(get lua_timeout)
+cat > "$TMP/app/routes/test_boucle.lua" <<'EOF'
+return { routes = { ["/api/test_boucle"] = { GET = function() while true do end end } } }
+EOF
+sed -i 's|^local routes = router.merge($|&\n    require("routes.test_boucle").routes,|' "$TMP/app/app.lua"
+IGNORED_ERRORS='lua_timeout'
+expect "route sans fin interrompue (500)" 500 -m $((LUA_TIMEOUT + 5)) "$URL/api/test_boucle"
+expect "le serveur répond toujours"     200 "$URL/"
+
+# Arrêt propre : un second serveur, une connexion en cours, puis SIGTERM au parent
+command cp -r "$TMP/app" "$TMP/app2" && rm -f "$TMP"/app2/db/*.db*
+PORT2=$((PORT + 1))
+sed -i "s/^config.port = .*/config.port = $PORT2/" "$TMP/app2/config.lua"
+"$SERVER" "$TMP/app2" > "$TMP/server2.log" 2>&1 &
+PID2=$!
+for _ in $(seq 50); do ss -ltn | grep -q ":$PORT2 " && break; sleep 0.1; done
+nc -d localhost "$PORT2" > /dev/null 2>&1 &
+NC=$!
+sleep 0.5
+ENFANT=$(pgrep -P "$PID2" | head -1)
+DEBUT=$(date +%s.%N)
+kill -TERM "$PID2"
+wait "$PID2" 2>/dev/null
+DUREE=$(echo "$(date +%s.%N) - $DEBUT" | bc)
+kill "$NC" 2>/dev/null; wait "$NC" 2>/dev/null
+[ -n "$ENFANT" ] && ! kill -0 "$ENFANT" 2>/dev/null && ok "arrêt : processus enfant terminé" || fail "arrêt : enfant ${ENFANT:-introuvable} encore actif"
+grep -q "serveur arrêté" "$TMP/server2.log" && ok "arrêt propre en ${DUREE%.*} s" || fail "arrêt : « serveur arrêté » absent du journal"
+
 echo "== plafond de clients simultanés ($MAX_CLIENTS connexions muettes, ~$((TIMEOUT + 1)) s)"
 IDLE=()
 for _ in $(seq "$MAX_CLIENTS"); do

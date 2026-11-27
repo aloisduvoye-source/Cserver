@@ -61,7 +61,7 @@ void serve_static(int client, const char *path){
 	ssize_t count;
 
 	journal.status = 200;
-	if (write_all(client, header, lenght) == 0){
+	if (write_all(client, header, lenght) == 0 && !head_request){
 		while ((count = read(file, buffer, sizeof(buffer))) >0){
 			if (write_all(client, buffer, count) < 0) break;
 		}

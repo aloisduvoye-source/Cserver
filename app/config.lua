@@ -14,6 +14,7 @@ return {
     webmedia = "public",            -- dossier des fichiers statiques, servis à tout le monde
     keepalive_timeout = 2,          -- secondes d'attente de la requête suivante sur une connexion
     keepalive_max = 100,            -- requêtes servies au plus sur une même connexion
+    lua_timeout = 10,               -- secondes d'exécution au plus pour une route Lua (sinon 500)
 
     -- Pages protégées (lu par les routes) : jamais servies par le C, seulement par une route
     -- Lua après vérification (ex. app/routes/admin.lua)

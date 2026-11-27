@@ -65,6 +65,7 @@ const char *status_text(int status){
 		case 403: return "Forbidden";
 		case 404: return "Not Found";
 		case 405: return "Method Not Allowed";
+		case 408: return "Request Timeout";
 		case 413: return "Payload Too Large";
 		case 429: return "Too Many Requests";
 		case 501: return "Not Implemented";
@@ -87,6 +88,7 @@ int append_header(char *out, size_t size, size_t *len, const char *name, const c
 // connection_block est ajouté à toutes les réponses ("Connection: keep-alive" ou "close").
 static int keep_alive = 0;
 char connection_block[96] = "Connection: close\r\n";
+int head_request = 0;
 
 static void set_keep_alive(int on){
 	keep_alive = on;
@@ -113,7 +115,7 @@ void send_404(int client){
 		"%s",
 		strlen(body), security_block, connection_block, body
 	);
-	write_all(client, response, len);
+	write_all(client, response, head_request ? len - (int)strlen(body) : len);
 }
 
 void send_error(int client, int status, const char *text){
@@ -129,6 +131,24 @@ void send_error(int client, int status, const char *text){
 		"\r\n"
 		"%s",
 		status, text, body_len, security_block, connection_block, body
+	);
+	write_all(client, response, head_request ? len - body_len : len);
+}
+
+// Fichiers statiques : seules GET et HEAD ont un sens. Allow indique au client lesquelles.
+static void send_405_static(int client){
+	journal.status = 405;
+	const char *body = "405 Method Not Allowed\n";
+	char response[1536];
+	int len = snprintf(response, sizeof(response),
+		"HTTP/1.1 405 Method Not Allowed\r\n"
+		"Allow: GET, HEAD\r\n"
+		"Content-Type: text/plain\r\n"
+		"Content-Length: %zu\r\n"
+		"%s%s"
+		"\r\n"
+		"%s",
+		strlen(body), security_block, connection_block, body
 	);
 	write_all(client, response, len);
 }
@@ -201,12 +221,27 @@ static int has_token(const char *value, size_t len, const char *token){
 	return 0;
 }
 
-static void set_recv_timeout(int client, int seconds){
-	static int current = -1;
-	if (seconds == current) return;
-	struct timeval tv = { .tv_sec = seconds, .tv_usec = 0 };
+// Échéance de la requête en cours : en-têtes et corps doivent être arrivés avant.
+// Un délai par read() ne suffit pas : un client qui envoie un octet toutes les quelques
+// secondes ne serait jamais coupé et bloquerait un processus indéfiniment (slowloris).
+static struct timespec deadline;
+
+static void set_deadline(int seconds){
+	clock_gettime(CLOCK_MONOTONIC, &deadline);
+	deadline.tv_sec += seconds;
+}
+
+// read() limité au temps qui reste avant l'échéance. -2 : échéance dépassée.
+static ssize_t read_before_deadline(int client, char *dst, size_t len){
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	long ms = (deadline.tv_sec - now.tv_sec) * 1000 + (deadline.tv_nsec - now.tv_nsec) / 1000000;
+	if (ms <= 0) return -2;
+	struct timeval tv = { .tv_sec = ms / 1000, .tv_usec = (ms % 1000) * 1000 };
 	setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-	current = seconds;
+	ssize_t n = read(client, dst, len);
+	if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return -2;
+	return n;
 }
 
 // Traite une requête dont les en-têtes sont complets dans buf (jusqu'à headers_end).
@@ -216,14 +251,22 @@ static void set_recv_timeout(int client, int seconds){
 // -1 : la connexion doit être fermée sans attendre (erreur, client parti).
 static int process_request(int client, const char *ip, char *buf, size_t *total, size_t max,
                            char *headers_end, size_t *consumed, int last){
-	set_recv_timeout(client, cfg.timeout);
-
 	char method[8], target[256], version[16];
 	if (sscanf(buf, "%7s %255s %15s", method, target, version) != 3 || strncmp(version, "HTTP/1.", 7) != 0){
 		send_error(client, 400, "Bad Request");
 		return -1;
 	}
 	snprintf(journal.method, sizeof(journal.method), "%s", method);
+	// HEAD : même réponse que GET, sans le corps (le client n'en attend pas, et en
+	// keep-alive un corps en trop serait pris pour le début de la réponse suivante)
+	head_request = strcmp(method, "HEAD") == 0;
+
+	// La cible doit être un chemin absolu : sinon "public" + "_old/x" donnerait
+	// "public_old/x", un dossier voisin hors de webmedia
+	if (target[0] != '/'){
+		send_error(client, 400, "Bad Request");
+		return -1;
+	}
 
 	// Isole le bloc d'en-têtes : de la fin de la ligne de requête jusqu'à la ligne vide
 	*headers_end = '\0';
@@ -257,7 +300,11 @@ static int process_request(int client, const char *ip, char *buf, size_t *total,
 	// Le corps peut ne pas être arrivé en entier avec les en-têtes. On le lit même pour un
 	// fichier statique : sinon il serait pris pour le début de la requête suivante.
 	while (*total - header_size < content_length){
-		ssize_t n = read(client, buf + *total, header_size + content_length - *total);
+		ssize_t n = read_before_deadline(client, buf + *total, header_size + content_length - *total);
+		if (n == -2){
+			send_error(client, 408, "Request Timeout");
+			return -1;
+		}
 		if (n <= 0) return -1;
 		*total += n;
 	}
@@ -288,7 +335,12 @@ static int process_request(int client, const char *ip, char *buf, size_t *total,
 	}
 
 	if (strncmp(path, "/api/", 5) == 0){
-		handle_lua(client, ip, method, path, query, headers, body, content_length);
+		handle_lua(client, ip, head_request ? "GET" : method, path, query, headers, body, content_length);
+		return 0;
+	}
+
+	if (!head_request && strcmp(method, "GET") != 0){
+		send_405_static(client);
 		return 0;
 	}
 
@@ -318,9 +370,15 @@ void handle_connection(int client, const char *ip){
 	for (int served = 0; served < cfg.keepalive_max; served++){
 		memset(&journal, 0, sizeof(journal));
 		set_keep_alive(0);
+		head_request = 0;
 
-		// En-têtes complets (ligne vide), qui peuvent arriver en plusieurs morceaux. Entre
-		// deux requêtes, on n'attend que keepalive_timeout secondes.
+		// Échéance : la première requête (ou une requête dont le début est déjà là) a
+		// cfg.timeout secondes pour arriver en entier ; entre deux requêtes, la suivante doit
+		// commencer avant keepalive_timeout, puis a cfg.timeout pour arriver en entier.
+		int waiting_next = served > 0 && total == 0;
+		set_deadline(waiting_next ? cfg.keepalive_timeout : cfg.timeout);
+
+		// En-têtes complets (ligne vide), qui peuvent arriver en plusieurs morceaux
 		char *headers_end;
 		while ((headers_end = strstr(buf, "\r\n\r\n")) == NULL){
 			if (total >= max){
@@ -328,13 +386,22 @@ void handle_connection(int client, const char *ip){
 				log_request(ip, "", "", 413, 0);
 				return;
 			}
-			set_recv_timeout(client, (served > 0 && total == 0) ? cfg.keepalive_timeout : cfg.timeout);
-			ssize_t n = read(client, buf + total, max - total);
-			if (n <= 0){
-				// Client parti ou inactif trop longtemps. Entre deux requêtes, c'est la fin
-				// normale d'une connexion keep-alive : rien à journaliser.
-				if (served == 0 || total > 0) log_request(ip, "", "", 0, 0);
+			ssize_t n = read_before_deadline(client, buf + total, max - total);
+			if (n == -2 && total > 0){
+				// Requête commencée mais pas terminée à temps
+				send_error(client, 408, "Request Timeout");
+				log_request(ip, "", "", 408, 0);
 				return;
+			}
+			if (n <= 0){
+				// Client parti, ou rien reçu à temps. Entre deux requêtes, c'est la fin
+				// normale d'une connexion keep-alive : rien à journaliser.
+				if (!waiting_next) log_request(ip, "", "", 0, 0);
+				return;
+			}
+			if (waiting_next){
+				waiting_next = 0;
+				set_deadline(cfg.timeout);
 			}
 			total += n;
 			buf[total] = '\0';

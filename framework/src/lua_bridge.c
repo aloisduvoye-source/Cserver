@@ -4,6 +4,7 @@
 #include<ctype.h>
 #include<limits.h>
 #include<dirent.h>
+#include<time.h>
 #include<lua.h>
 #include<lauxlib.h>
 #include<lualib.h>
@@ -11,6 +12,7 @@
 #include "lua_bridge.h"
 #include "http.h"
 #include "log.h"
+#include "config.h"
 
 // package.path des états Lua : d'abord le framework (framework/lib/), puis l'application
 // (dossier courant), puis les chemins par défaut de Lua
@@ -151,9 +153,29 @@ static int build_headers(lua_State *L, int idx, int status, size_t body_len, cha
 	return 0;
 }
 
+// Échéance de la route en cours (cfg.lua_timeout secondes après son début)
+static struct timespec lua_deadline;
+
+// Appelé par Lua toutes les 10 000 instructions : au-delà de l'échéance, interrompt la
+// route par une erreur, donc une réponse 500. Le hook reste actif : une route qui
+// rattraperait l'erreur avec pcall serait de nouveau interrompue. Il ne peut pas couper
+// une fonction C en cours (requête SQLite, Argon2), qui reste bornée par ailleurs.
+static void lua_time_hook(lua_State *L, lua_Debug *ar){
+	(void)ar;
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	if (now.tv_sec > lua_deadline.tv_sec
+	    || (now.tv_sec == lua_deadline.tv_sec && now.tv_nsec >= lua_deadline.tv_nsec)){
+		luaL_error(L, "route interrompue : plus de %d s d'exécution (lua_timeout)", cfg.lua_timeout);
+	}
+}
+
 void handle_lua(int client, const char *ip, const char *method, const char *path,
                 const char *query, const char *headers, const char *body, size_t body_len){
 	lua_State *L = new_lua_state();
+	clock_gettime(CLOCK_MONOTONIC, &lua_deadline);
+	lua_deadline.tv_sec += cfg.lua_timeout;
+	lua_sethook(L, lua_time_hook, LUA_MASKCOUNT, 10000);
 
 	if (luaL_dofile(L, "app.lua") != LUA_OK){
 		fprintf(stderr, "app.lua: %s\n", lua_tostring(L, -1));
@@ -204,7 +226,7 @@ void handle_lua(int client, const char *ip, const char *method, const char *path
 		return;
 	}
 
-	if (write_all(client, header, hlen) == 0){
+	if (write_all(client, header, hlen) == 0 && !head_request){
 		write_all(client, resp, len);
 	}
 

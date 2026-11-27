@@ -30,6 +30,9 @@ void send_busy(int client);
 // requête en cours : à ajouter aux en-têtes de chaque réponse
 extern char connection_block[96];
 
+// 1 si la requête en cours est un HEAD : envoyer les en-têtes de la réponse, sans le corps
+extern int head_request;
+
 // Traite les requêtes d'une connexion (keep-alive) jusqu'à sa fermeture : chacune est
 // envoyée vers Lua (/api/) ou les fichiers statiques, et journalisée
 void handle_connection(int client, const char *ip);

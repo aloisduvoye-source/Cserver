@@ -13,6 +13,7 @@ struct config {
 	char webmedia[256];   // dossier des fichiers statiques, relatif au dossier de l'application
 	int keepalive_timeout;   // secondes d'attente de la requête suivante sur une connexion
 	int keepalive_max;       // requêtes servies au plus sur une même connexion
+	int lua_timeout;         // secondes d'exécution au plus pour une route Lua (sinon 500)
 };
 
 extern struct config cfg;

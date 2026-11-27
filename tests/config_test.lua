@@ -8,6 +8,7 @@ return {
     timeout = 5,
     keepalive_timeout = 2,
     keepalive_max = 100,
+    lua_timeout = 2,
 
     -- Authentification
     session_duration = 7 * 24 * 3600,

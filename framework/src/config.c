@@ -7,7 +7,7 @@
 #include "config.h"
 #include "lua_bridge.h"
 
-struct config cfg = { 8080, "127.0.0.1", 100, 65536, 5, 10, "public", 2, 100 };
+struct config cfg = { 8080, "127.0.0.1", 100, 65536, 5, 10, "public", 2, 100, 10 };
 
 // Lit l'entier key de la table au sommet de la pile. Absent : out est gardé.
 static int config_int(lua_State *L, const char *key, int *out, int min, int max){
@@ -64,6 +64,7 @@ int load_config(void){
 	err |= config_string(L, "webmedia", cfg.webmedia, sizeof(cfg.webmedia));
 	err |= config_int(L, "keepalive_timeout", &cfg.keepalive_timeout, 1, 3600);
 	err |= config_int(L, "keepalive_max", &cfg.keepalive_max, 1, 100000);
+	err |= config_int(L, "lua_timeout", &cfg.lua_timeout, 1, 3600);
 	lua_close(L);
 	return err ? -1 : 0;
 }
@@ -78,6 +79,7 @@ int print_config(const char *key){
 	else if (strcmp(key, "webmedia") == 0)     printf("%s\n", cfg.webmedia);
 	else if (strcmp(key, "keepalive_timeout") == 0) printf("%d\n", cfg.keepalive_timeout);
 	else if (strcmp(key, "keepalive_max") == 0)     printf("%d\n", cfg.keepalive_max);
+	else if (strcmp(key, "lua_timeout") == 0)       printf("%d\n", cfg.lua_timeout);
 	else {
 		fprintf(stderr, "clé inconnue : %s\n", key);
 		return -1;

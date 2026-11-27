@@ -123,13 +123,16 @@ header() {
 }
 
 # Dernière étape : vérifie le journal du serveur, affiche le bilan, code de sortie
+# IGNORED_ERRORS : expression régulière des erreurs provoquées exprès par les tests
 finish() {
     echo "== journal du serveur"
-    if grep -q 'handle()\|init()\|app.lua:' "$TMP/server.log"; then
+    local erreurs
+    erreurs=$(grep -E '^(handle\(\)|init\(\)|app\.lua):' "$TMP/server.log" | grep -Ev "${IGNORED_ERRORS:-^$}")
+    if [ -n "$erreurs" ]; then
         fail "erreurs Lua dans le journal :"
-        grep -A5 'handle()\|init()\|app.lua:' "$TMP/server.log" | sed 's/^/         /'
+        echo "$erreurs" | sed 's/^/         /'
     else
-        ok "aucune erreur Lua"
+        ok "aucune erreur Lua inattendue"
     fi
     echo
     echo "$PASS réussis, $FAIL échoués"
