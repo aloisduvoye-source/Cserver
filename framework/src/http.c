@@ -145,7 +145,6 @@ static int url_decode(char *s){
 	return 0;
 }
 
-// Valeur de l'en-tête name (casse ignorée) et sa longueur, ou NULL
 const char *find_header(const char *headers, const char *name, size_t *len){
 	size_t name_len = strlen(name);
 	const char *line = headers;
@@ -201,9 +200,8 @@ static void drain(int client){
 	while (read_before_deadline(client, chunk, sizeof(chunk)) > 0){}
 }
 
-// Corps trop gros pour le tampon : écrit au fur et à mesure dans upload_dir/.tmp/upload-XXXXXX
-// (path), sans jamais être entier en mémoire. already : début du corps, déjà lu avec les
-// en-têtes. 0, un status d'erreur (408, 500), ou -1 si le client est parti.
+// Corps trop gros pour le tampon : écrit au fur et à mesure dans upload_dir/.tmp (chemin dans
+// path). 0, un status d'erreur (408, 500), ou -1 si le client est parti.
 static int receive_to_file(int client, const char *already, size_t already_len, size_t length,
                            char *path, size_t path_size){
 	snprintf(path, path_size, "%s/.tmp", cfg.upload_dir);
@@ -315,8 +313,7 @@ static int process_request(int client, const char *ip, char *buf, size_t *total,
 
 	char body_file[PATH_MAX] = "";
 	if (content_length > max - header_size){
-		// Trop gros pour le tampon : seulement vers une route Lua, sous max_upload, et si la
-		// garde de l'application (accept_upload) l'accepte, avant d'avoir reçu le corps
+		// Seulement vers une route Lua dont la garde (accept_upload) accepte, avant le corps
 		if (!is_api || strstr(path, "..") != NULL || content_length > (size_t)cfg.max_upload){
 			send_error(client, 413);
 			if (!wants_continue) drain(client);

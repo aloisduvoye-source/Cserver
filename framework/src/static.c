@@ -35,7 +35,7 @@ void http_date(char *out, size_t size, time_t t){
 	strftime(out, size, HTTP_DATE, gmtime(&t));
 }
 
-// Le navigateur a déjà cette version (If-Modified-Since) ? Dates comparées en time_t.
+// Dates comparées en time_t
 int is_not_modified(const char *headers, time_t mtime){
 	size_t len;
 	const char *since = find_header(headers, "If-Modified-Since", &len);
@@ -47,7 +47,6 @@ int is_not_modified(const char *headers, time_t mtime){
 	return strptime(value, HTTP_DATE, &tm) != NULL && mtime <= timegm(&tm);
 }
 
-// Contenu du fichier, par morceaux : jamais entier en mémoire
 void send_file_content(int client, const char *filename){
 	int file = open(filename, O_RDONLY);
 	if (file < 0) return;

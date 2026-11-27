@@ -20,7 +20,7 @@ return {
     max_upload = 10 * 1024 * 1024,  -- octets d'un envoi de fichier, au-delà : 413 ; seulement vers
                                     -- une route qui déclare upload = { ... } (lib/router.lua)
     upload_min_rate = 16 * 1024,    -- octets/s : un envoi a timeout + taille / upload_min_rate s
-    upload_dir = "uploads",         -- fichiers rangés par lib/upload.lua (aussi lu par les routes)
+    upload_dir = "uploads",         -- fichiers envoyés (lib/upload.lua)
 
     -- Pages protégées (lu par les routes) : jamais servies par le C, seulement par une route
     -- Lua après vérification (ex. app/routes/admin.lua)

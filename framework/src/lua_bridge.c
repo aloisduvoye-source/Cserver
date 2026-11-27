@@ -34,7 +34,7 @@ static long count_source_lines(const char *dir){
 
 		char file_path[PATH_MAX];
 		int n = snprintf(file_path, sizeof(file_path), "%s/%s", dir, entry->d_name);
-		if (n < 0 || (size_t)n >= sizeof(file_path)) continue;   // chemin trop long : ignoré
+		if (n < 0 || (size_t)n >= sizeof(file_path)) continue;
 		FILE *f = fopen(file_path, "r");
 		if (f == NULL) continue;
 		int c;
@@ -345,7 +345,7 @@ int lua_accept_upload(int client, const char *ip, const char *method, const char
 		fprintf(stderr, "accept_upload(): %s\n", lua_tostring(L, -1));
 		send_error(client, 500);
 	} else if (lua_isboolean(L, -3) && lua_toboolean(L, -3)){
-		accepted = 1;   // true : la suite de la requête peut arriver
+		accepted = 1;
 	} else {
 		send_lua_response(L, client, headers);
 	}

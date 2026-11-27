@@ -1,4 +1,4 @@
-// Utilisateur connecté ({ username, role }) ou null. Une seule requête par page, partagée par
+// Utilisateur connecté ({ username, role, avatar }) ou null. Une seule requête par page, partagée par
 // tous les scripts ; recharger : après une déconnexion
 let moi = null;
 export function utilisateurConnecte(recharger = false) {

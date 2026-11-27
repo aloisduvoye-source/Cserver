@@ -208,6 +208,14 @@ return { routes = { ["/api/test_upload"] = {
                  type = f and f.type, debut = f and f:read(4), fin = f and f:read():sub(-4) }
     end,
     upload = { max_size = 5 * 1024 * 1024 },
+}, ["/api/test_upload/ranger"] = {
+    -- Range le corps brut dans le sous-dossier ?dir= et renvoie son chemin
+    POST = function(req)
+        local upload = require("lib.upload")
+        local name = upload.store(req.file, req.query.dir, upload.IMAGES)
+        return upload.path(req.query.dir, name)
+    end,
+    upload = {},
 } } }
 EOF
 sed -i 's|^local routes = router.merge($|&\n    require("routes.test_upload").routes,|' "$TMP/app/app.lua"
@@ -234,6 +242,14 @@ done
 head -c 300000 /dev/zero | tr '\0' b > "$TMP/brut.bin"
 expect "corps brut (req.file)"          200 -H 'Content-Type: application/octet-stream' --data-binary @"$TMP/brut.bin" "$URL/api/test_upload"
 contains "taille du corps brut"         '"taille":300000'
+printf '\211PNG\r\n\032\nabc' > "$TMP/mini.png"
+ranger() { expect "$1" "$2" -H 'Content-Type: image/png' --data-binary @"$TMP/mini.png" "$URL/api/test_upload/ranger?dir=$3"; }
+ranger "sous-dossier sur deux niveaux"  200 associations/12
+[ -f "$TMP/app/$(cat "$BODY")" ] && ok "  fichier rangé dans $(cat "$BODY")" || fail "fichier absent : $(cat "$BODY")"
+ranger "sous-dossier sur un niveau"     200 logos
+for DIR in "a/../b" "a//b" "/etc" "a/" ".tmp" "a/.x" "$(printf 'n/%.0s' $(seq 9))n"; do
+    ranger "sous-dossier refusé : $DIR"  500 "$DIR"
+done
 expect "multipart sans frontière"       400 -H 'Content-Type: multipart/form-data' --data-binary 'x' "$URL/api/test_upload"
 expect "multipart tronqué"              400 -H 'Content-Type: multipart/form-data; boundary=XyZ' --data-binary $'--XyZ\r\nContent-Disposition: form-data; name="a"\r\n\r\nsans fin' "$URL/api/test_upload"
 head -c 6000000 /dev/zero > "$TMP/6mo.bin"
@@ -341,7 +357,7 @@ cat > "$TMP/app/routes/test_boucle.lua" <<'EOF'
 return { routes = { ["/api/test_boucle"] = { GET = function() while true do end end } } }
 EOF
 sed -i 's|^local routes = router.merge($|&\n    require("routes.test_boucle").routes,|' "$TMP/app/app.lua"
-IGNORED_ERRORS='lua_timeout'
+IGNORED_ERRORS='lua_timeout|sous-dossier invalide'
 expect "route sans fin interrompue (500)" 500 -m $((LUA_TIMEOUT + 5)) "$URL/api/test_boucle"
 expect "le serveur répond toujours"     200 "$URL/"
 

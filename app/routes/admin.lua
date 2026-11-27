@@ -5,13 +5,12 @@ local roles = require("util.roles")
 local admin = {}
 
 -- GET /api/admin : la page est dans private/, hors de public/ (que le C sert à tout le
--- monde), et n'est lue qu'après la vérification du rôle
+-- monde) ; le C ne l'envoie qu'une fois le rôle vérifié
 function admin.page(req)
     roles.require(req, "admin")
-    -- Envoyé par le C (comme un fichier statique), mais seulement une fois le rôle vérifié
     return http.file(config.private_dir .. "/admin.html", {
         ["Content-Type"] = "text/html; charset=utf-8",
-        ["Cache-Control"] = "no-store",   -- pas de copie gardée dans un cache
+        ["Cache-Control"] = "no-store",
     })
 end
 

@@ -158,7 +158,7 @@ function upload.parse(req, content_type)
     return src.close
 end
 
--- Signatures : premiers octets de chaque format (le nom et le type annoncés peuvent mentir)
+-- Premiers octets de chaque format
 local SIGNATURES = {
     { "image/png",       ".png",  function(h) return h:sub(1, 8) == "\137PNG\r\n\26\n" end },
     { "image/jpeg",      ".jpg",  function(h) return h:sub(1, 3) == "\255\216\255" end },
@@ -179,15 +179,30 @@ function upload.sniff(file)
     return nil
 end
 
--- Nom de dossier ou de fichier sans « / » ni « .. » (sinon on sortirait de upload_dir)
+-- Nom de dossier ou de fichier sans « / » ni « .. » (sinon on sortirait de upload_dir). Ne
+-- commence pas par « . » : ni fichier caché, ni .tmp (corps en cours de réception).
 local function safe(name)
     return type(name) == "string" and name:match("^[%w_%-][%w_%-%.]*$") ~= nil and not name:find("..", 1, true)
 end
 
--- Chemin de name dans upload_dir/subdir, ou nil si l'un des deux n'est pas un nom sûr
+-- Sous-dossier : un ou plusieurs noms sûrs séparés par « / » ("avatars", "associations/12").
+-- "a//b", "/a", "a/" ou "a/../b" sont refusés.
+local MAX_DEPTH = 8
+
+local function safe_dir(subdir)
+    if type(subdir) ~= "string" then return false end
+    local depth = 0
+    for segment in (subdir .. "/"):gmatch("(.-)/") do
+        depth = depth + 1
+        if not safe(segment) or depth > MAX_DEPTH then return false end
+    end
+    return true
+end
+
+-- Chemin de name dans upload_dir/subdir, ou nil si l'un des deux n'est pas sûr
 -- (name vient souvent de l'URL : /api/photos/:name)
 function upload.path(subdir, name)
-    if not safe(subdir) or not safe(name) then return nil end
+    if not safe_dir(subdir) or not safe(name) then return nil end
     return config.upload_dir .. "/" .. subdir .. "/" .. name
 end
 
@@ -203,9 +218,13 @@ function upload.store(file, subdir, allowed)
     if not accepted then
         http.fail(415, "type de fichier refusé (acceptés : " .. table.concat(allowed, ", ") .. ")")
     end
-    assert(safe(subdir), "sous-dossier invalide : " .. tostring(subdir))
-    assert(cserver.mkdir(config.upload_dir))
-    assert(cserver.mkdir(config.upload_dir .. "/" .. subdir))
+    assert(safe_dir(subdir), "sous-dossier invalide : " .. tostring(subdir))
+    local dir = config.upload_dir
+    assert(cserver.mkdir(dir))
+    for segment in subdir:gmatch("[^/]+") do   -- chaque niveau, comme mkdir -p
+        dir = dir .. "/" .. segment
+        assert(cserver.mkdir(dir))
+    end
     local name = util.random_hex(16) .. ext
     file:save(upload.path(subdir, name))
     return name, kind

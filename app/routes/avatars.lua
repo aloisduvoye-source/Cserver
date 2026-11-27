@@ -29,7 +29,6 @@ function avatars.set(req)
     return { avatar = avatars.url(name) }
 end
 
--- DELETE /api/me/avatar
 function avatars.delete(req)
     local user = req:require_user()
     local old = current(user)

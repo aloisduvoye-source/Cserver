@@ -4,12 +4,10 @@
 -- file(...). Table -> JSON, chaîne -> texte.
 -- http.fail(status, message) interrompt la route depuis n'importe où.
 --
--- Envoi de fichiers : la route le déclare à côté de ses méthodes,
+-- Une route qui accepte des fichiers le déclare ; check(req) et max_size sont vérifiés avant
+-- de recevoir le corps (accept_upload), y compris au-delà de max_request :
 --   ["/api/photos"] = { POST = photos.create,
 --                       upload = { max_size = 2 * 1024 * 1024, check = function(req) req:require_user() end } }
--- Un corps plus gros que max_request n'est reçu (dans un fichier, jusqu'à max_upload) que
--- vers une telle route, et seulement si check(req) n'a pas interrompu : vérifié AVANT de
--- recevoir le corps (app.lua : accept_upload). check et max_size valent aussi pour les petits.
 local http = require("lib.http")
 local json = require("lib.json")
 local util = require("lib.util")
@@ -59,7 +57,6 @@ local function size_text(n)
     return n .. " octets"
 end
 
--- Garde d'une route qui accepte des fichiers (voir en haut du fichier)
 local function check_upload(route, req)
     local spec = route.upload
     if not spec then http.fail(413, "envoi de fichier non accepté ici") end

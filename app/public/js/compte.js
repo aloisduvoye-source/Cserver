@@ -1,6 +1,6 @@
 import { utilisateurConnecte, post, supprimer } from "/js/api.js";
 
-const AVATAR_MAX = 2 * 1024 * 1024;   // le serveur le vérifie aussi (413)
+const AVATAR_MAX = 2 * 1024 * 1024;
 
 const formAvatar = document.getElementById("form-avatar");
 const statutAvatar = document.getElementById("statut-avatar");
@@ -22,7 +22,7 @@ async function afficher(recharger = false) {
 formAvatar.addEventListener("submit", async (event) => {
     event.preventDefault();
     const fichier = formAvatar.avatar.files[0];
-    // Avant l'envoi : inutile de transférer 10 Mo pour se voir répondre 413
+    // Vérifié aussi par le serveur (413), mais autant ne pas envoyer 10 Mo pour rien
     if (fichier.size > AVATAR_MAX) {
         statutAvatar.textContent = "image trop grosse (2 Mo au plus)";
         return;
