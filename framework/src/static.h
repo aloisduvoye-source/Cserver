@@ -5,6 +5,6 @@
 const char *content_type(const char *filename);
 
 // Envoie le fichier cfg.webmedia + path ("/" -> "/index.html"), ou une 404
-void serve_static(int client, const char *path);
+void serve_static(int client, const char *path, const char *headers);
 
 #endif

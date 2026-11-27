@@ -56,6 +56,7 @@ const char *status_text(int status){
 		case 301: return "Moved Permanently";
 		case 302: return "Found";
 		case 303: return "See Other";
+		case 304: return "Not Modified";
 		case 400: return "Bad Request";
 		case 401: return "Unauthorized";
 		case 403: return "Forbidden";
@@ -142,7 +143,7 @@ static int url_decode(char *s){
 }
 
 // Valeur de l'en-tête name (casse ignorée) et sa longueur, ou NULL
-static const char *find_header(const char *headers, const char *name, size_t *len){
+const char *find_header(const char *headers, const char *name, size_t *len){
 	size_t name_len = strlen(name);
 	const char *line = headers;
 	while (line != NULL && *line != '\0'){
@@ -290,7 +291,7 @@ static int process_request(int client, const char *ip, char *buf, size_t *total,
 		send_error(client, 404);
 		return 0;
 	}
-	serve_static(client, path);
+	serve_static(client, path, headers);
 	return 0;
 }
 

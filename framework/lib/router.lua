@@ -144,6 +144,18 @@ local function cross_site(req)
     return origin_host == nil or origin_host:lower() ~= (req.headers["host"] or ""):lower()
 end
 
+-- Réponse qui dépend du visiteur (req:user() consulté) ou qui pose un cookie : no-store, pour
+-- qu'aucun cache ne la serve à quelqu'un d'autre (sauf Cache-Control choisi par la route)
+local function private_cache(req, headers)
+    local personal = req._user ~= nil
+    for k in pairs(headers) do
+        if k:lower() == "cache-control" then return headers end
+        if k:lower() == "set-cookie" then personal = true end
+    end
+    if personal then headers["Cache-Control"] = "no-store" end
+    return headers
+end
+
 -- routes : { ["/api/x"] = { GET = fn }, ["/api/x/:id"] = { DELETE = fn }, ... }
 function router.handle(routes, req)
     local route, params = find(routes, req.path)
@@ -159,14 +171,15 @@ function router.handle(routes, req)
     local db = package.loaded["lib.db"]
     if db then db.close() end
 
+    local status, headers, body
     if results[1] then
-        return finish(table.unpack(results, 2, results.n))
+        status, headers, body = finish(table.unpack(results, 2, results.n))
+    elseif http.is_error(results[2]) then
+        status, headers, body = finish(results[2].status, results[2].message)
+    else
+        error(results[2], 0)
     end
-    local err = results[2]
-    if http.is_error(err) then
-        return finish(err.status, err.message)
-    end
-    error(err, 0)
+    return status, private_cache(req, headers), body
 end
 
 return router

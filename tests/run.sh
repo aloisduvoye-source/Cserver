@@ -260,6 +260,23 @@ kill "$NC" 2>/dev/null; wait "$NC" 2>/dev/null
 [ -n "$ENFANT" ] && ! kill -0 "$ENFANT" 2>/dev/null && ok "arrêt : processus enfant terminé" || fail "arrêt : enfant ${ENFANT:-introuvable} encore actif"
 grep -q "serveur arrêté" "$TMP/server2.log" && ok "arrêt propre en ${DUREE%.*} s" || fail "arrêt : « serveur arrêté » absent du journal"
 
+echo "== cache"
+F=$URL/css/style.css
+LM=$(curl -s -D - -o /dev/null "$F" | tr -d '\r' | grep -i '^Last-Modified:' | cut -d' ' -f2-)
+[ -n "$LM" ] && ok "Last-Modified envoyé ($LM)" || fail "Last-Modified absent"
+rm -f "$BODY"   # curl ne réécrit pas le fichier de sortie pour une réponse sans corps
+expect "même date : 304"                304 -H "If-Modified-Since: $LM" "$F"
+[ ! -s "$BODY" ] && ok "304 : aucun corps" || fail "304 : corps envoyé ($(wc -c < "$BODY") octets)"
+expect "date plus ancienne : 200"       200 -H "If-Modified-Since: Thu, 01 Jan 2015 00:00:00 GMT" "$F"
+expect "date illisible : 200"           200 -H "If-Modified-Since: hier" "$F"
+REPONSES=$(raw $'GET /css/style.css HTTP/1.1\r\nHost: x\r\nIf-Modified-Since: '"$LM"$'\r\n\r\nGET /nope HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' | grep -a '^HTTP/1.1' | cut -d' ' -f2 | tr '\n' ' ')
+[ "$REPONSES" = "304 404 " ] && ok "304 puis requête suivante sur la même connexion" || fail "304 puis GET : « $REPONSES »"
+touch -d "@$(( $(date +%s) + 60 ))" "$TMP/app/public/css/style.css"
+expect "fichier modifié depuis : 200"   200 -H "If-Modified-Since: $LM" "$F"
+header "réponse personnelle : no-store" "Cache-Control: no-store" -b "$JAR" "$URL/api/me"
+header "pose d'un cookie : no-store"    "Cache-Control: no-store" -d 'username=alice&password=motdepasse1' "$URL/api/login"
+curl -s -D - -o /dev/null "$URL/api/stats" | grep -qi '^Cache-Control' && fail "/api/stats (public) marqué no-store" || ok "réponse publique : pas de no-store"
+
 echo "== plafond de clients simultanés ($MAX_CLIENTS connexions muettes, ~$((TIMEOUT + 1)) s)"
 IDLE=()
 for _ in $(seq "$MAX_CLIENTS"); do

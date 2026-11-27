@@ -16,6 +16,9 @@ int write_all(int fd, const void *data, size_t len);
 
 const char *status_text(int status);
 
+// Valeur de l'en-tête name (casse ignorée) dans le bloc d'en-têtes, et sa longueur, ou NULL
+const char *find_header(const char *headers, const char *name, size_t *len);
+
 // Ajoute "Nom: valeur\r\n" à out ; -1 si retour à la ligne ou out trop petit
 int append_header(char *out, size_t size, size_t *len, const char *name, const char *value);
 

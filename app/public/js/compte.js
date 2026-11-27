@@ -1,7 +1,7 @@
 import { utilisateurConnecte, post } from "/js/api.js";
 
-async function afficher() {
-    const user = await utilisateurConnecte();
+async function afficher(recharger = false) {
+    const user = await utilisateurConnecte(recharger);
     document.getElementById("connecte").hidden = !user;
     document.getElementById("anonyme").hidden = !!user;
     if (user) {
@@ -11,7 +11,7 @@ async function afficher() {
 
 document.getElementById("logout").addEventListener("click", async () => {
     await post("/api/logout");
-    afficher();
+    afficher(true);
 });
 
 afficher();

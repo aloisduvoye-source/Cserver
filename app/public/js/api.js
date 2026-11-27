@@ -1,7 +1,9 @@
-// Utilisateur connecté ({ username }) ou null
-export async function utilisateurConnecte() {
-    const res = await fetch("/api/me");
-    return res.ok ? res.json() : null;
+// Utilisateur connecté ({ username, role }) ou null. Une seule requête par page, partagée par
+// tous les scripts ; recharger : après une déconnexion
+let moi = null;
+export function utilisateurConnecte(recharger = false) {
+    if (!moi || recharger) moi = fetch("/api/me").then((res) => (res.ok ? res.json() : null));
+    return moi;
 }
 
 // Pour les pages réservées aux visiteurs (connexion, inscription) : si on est déjà
