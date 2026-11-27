@@ -32,6 +32,6 @@ return {
     register_window = 3600,         -- ...sur cette durée en secondes
     cookie_secure = true,
 
-    -- Administration (lu par app/routes/admin.lua) : comptes qui ont le rôle admin
+    -- Administration (lu par app/util/roles.lua, si l'application gère des rôles) : comptes qui ont le rôle admin
     admin_users = {},
 }

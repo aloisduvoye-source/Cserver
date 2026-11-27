@@ -16,6 +16,7 @@ framework/       réutilisable d'un projet à l'autre
 app/             l'application (un autre projet = un autre dossier comme celui-ci)
   app.lua        init() au démarrage, handle(req) pour chaque requête /api/
   routes/        une fonction par route
+  util/          modules propres à l'application, partagés par les routes (ex. util/roles.lua)
   public/        fichiers statiques, servis par le C à tout le monde (pages, CSS, JS, images)
   config.lua     réglages (port, adresse, limites, base, sessions...), lus au démarrage
   db/schema.sql  schéma appliqué au démarrage (db/data.db est créé à côté, non suivi par git)

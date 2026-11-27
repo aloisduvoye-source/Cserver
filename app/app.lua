@@ -15,7 +15,7 @@ local routes = router.merge(
 
 function init()
     db.init()
-    require("routes.admin").sync_roles()
+    require("util.roles").sync()
     db.close()
 end
 
