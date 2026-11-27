@@ -32,15 +32,25 @@ APP=${APP:-app}
 cp -r "$ROOT/$APP" "$TMP/app"
 rm -f "$TMP"/app/db/*.db*
 
-# Port de test dans la config de la copie (créée ou complétée si besoin)
+# Config de test : la copie charge la config de l'application, puis la complète avec
+# tests/config_test.lua (valeurs imposées aux tests, s'il existe) et le port de test.
+# Les tests ne dépendent ainsi pas des réglages de l'application (admin_users, limites...).
 CONF=$TMP/app/config.lua
-if [ ! -f "$CONF" ]; then
-    echo "return { port = $TEST_PORT }" > "$CONF"
-elif grep -qE '^[[:space:]]*port[[:space:]]*=' "$CONF"; then
-    sed -i -E "s/^([[:space:]]*port[[:space:]]*=[[:space:]]*)[0-9]+/\1$TEST_PORT/" "$CONF"
-else
-    sed -i -E "0,/return[[:space:]]*\{/s//return { port = $TEST_PORT,/" "$CONF"
-fi
+CONF_TEST=$ROOT/tests/config_test.lua
+[ -f "$CONF" ] && mv "$CONF" "$TMP/app/config.base.lua"
+{
+    echo "-- Généré par framework/test/harness.sh pour la copie de test"
+    if [ -f "$TMP/app/config.base.lua" ]; then
+        echo 'local config = dofile("config.base.lua")'
+    else
+        echo 'local config = {}'
+    fi
+    if [ -f "$CONF_TEST" ]; then
+        echo "for k, v in pairs(dofile([==[$CONF_TEST]==])) do config[k] = v end"
+    fi
+    echo "config.port = $TEST_PORT"
+    echo "return config"
+} > "$CONF"
 
 # Valeurs réellement utilisées par le serveur (config + valeurs par défaut)
 get() { "$SERVER" --get "$1" "$TMP/app"; }

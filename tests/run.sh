@@ -185,7 +185,7 @@ expect "page admin : compte normal"     403 -b "$JAR" "$URL/api/admin"
 expect "rôle d'un compte normal"        200 -b "$JAR" "$URL/api/me"
 contains "role user"                    '"role":"user"'
 JAR_ADMIN=$TMP/cookies_admin
-expect "inscription du compte admin"    201 -c "$JAR_ADMIN" -d 'username=alois&password=motdepasse1' "$URL/api/register"
+expect "inscription du compte admin"    201 -c "$JAR_ADMIN" -d 'username=admin_test&password=motdepasse1' "$URL/api/register"
 expect "rôle du compte admin"           200 -b "$JAR_ADMIN" "$URL/api/me"
 contains "role admin (admin_users)"     '"role":"admin"'
 expect "page admin : admin"             200 -b "$JAR_ADMIN" "$URL/api/admin"
