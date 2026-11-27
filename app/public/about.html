@@ -5,47 +5,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>À propos — Cserver</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/css/commun.css">
+    <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
-    <header class="barre">
-        <nav class="barre-contenu">
-            <a class="logo" href="/"><span class="logo-signe">C</span>server</a>
-            <div class="liens">
-                <a href="/">Accueil</a>
-                <a href="/livre.html">Livre d'or</a>
-                <a href="/about.html">À propos</a>
-                <a id="lien-compte" class="pilule" href="/connexion.html">Connexion</a>
-                <button id="theme" class="bouton-theme" type="button" aria-label="Changer de thème">◐</button>
-            </div>
-        </nav>
-    </header>
+    <nav><a href="/">Accueil</a> · <a href="/livre.html">Livre d'or</a> · <a href="/about.html">À propos</a> · <a id="lien-compte" href="/connexion.html">Connexion</a></nav>
 
-    <main class="page">
-        <p class="surtitre">À propos</p>
+    <main>
         <h1>Cserver</h1>
         <p>Un serveur web écrit pour comprendre chaque étape : du socket ouvert à la main jusqu'à la réponse HTTP, sans framework caché.</p>
 
-        <article class="carte">
+        <article>
             <h3>Le moteur C</h3>
             <p>Il ouvre le port, accepte les connexions, crée un processus par visiteur, lit la requête et sert les fichiers de <code>www/</code> avec le bon type MIME et des en-têtes de sécurité.</p>
         </article>
-        <article class="carte">
+        <article>
             <h3>La logique en Lua</h3>
             <p>Les adresses en <code>/api/</code> sont confiées à un état Lua neuf : un routeur choisit la route, qui lit la base SQLite et renvoie du JSON.</p>
         </article>
-        <article class="carte">
+        <article>
             <h3>Les dépendances, assumées</h3>
             <p>Lua 5.4, SQLite pour la base, Argon2 pour les mots de passe et Caddy pour le HTTPS. Tout le reste est écrit dans ce projet.</p>
         </article>
     </main>
-
-    <footer class="pied">
-        <div class="pied-contenu">
-            <img src="/img/btw.jpeg" alt="" width="40" height="40">
-            <p>Servi par Cserver · <a href="/">accueil</a> · <a href="/about.html">à propos</a></p>
-        </div>
-    </footer>
 
     <script type="module" src="/js/commun.js"></script>
 </body>

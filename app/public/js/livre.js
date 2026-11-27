@@ -10,7 +10,6 @@ let user = null;
 function boutonSupprimer(m) {
     const bouton = document.createElement("button");
     bouton.type = "button";
-    bouton.className = "bouton-discret";
     bouton.textContent = "supprimer";
     bouton.addEventListener("click", async () => {
         if (!confirm("Supprimer ce message ?")) return;
@@ -31,10 +30,8 @@ async function charger() {
     liste.replaceChildren();
     for (const m of messages) {
         const article = document.createElement("article");
-        article.className = "message";
 
         const entete = document.createElement("div");
-        entete.className = "message-entete";
         const auteur = document.createElement("strong");
         const date = document.createElement("time");
         // textContent : un message contenant du HTML s'affiche tel quel, sans être exécuté

@@ -5,44 +5,25 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Livre d'or — Cserver</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/css/commun.css">
+    <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
-    <header class="barre">
-        <nav class="barre-contenu">
-            <a class="logo" href="/"><span class="logo-signe">C</span>server</a>
-            <div class="liens">
-                <a href="/">Accueil</a>
-                <a href="/livre.html">Livre d'or</a>
-                <a href="/about.html">À propos</a>
-                <a id="lien-compte" class="pilule" href="/connexion.html">Connexion</a>
-                <button id="theme" class="bouton-theme" type="button" aria-label="Changer de thème">◐</button>
-            </div>
-        </nav>
-    </header>
+    <nav><a href="/">Accueil</a> · <a href="/livre.html">Livre d'or</a> · <a href="/about.html">À propos</a> · <a id="lien-compte" href="/connexion.html">Connexion</a></nav>
 
-    <main class="page">
-        <p class="surtitre">Livre d'or</p>
+    <main>
         <h1>Un mot pour le serveur ?</h1>
         <p id="compte"></p>
 
-        <form id="form" class="carte formulaire" hidden>
+        <form id="form" hidden>
             <label>Ton message
                 <textarea name="message" placeholder="Écris quelque chose de gentil…" maxlength="2000" rows="4" required></textarea>
             </label>
-            <button class="bouton principal" type="submit">Envoyer</button>
-            <p id="statut" class="statut"></p>
+            <button type="submit">Envoyer</button>
+            <p id="statut"></p>
         </form>
 
-        <div id="messages" class="messages"></div>
+        <div id="messages"></div>
     </main>
-
-    <footer class="pied">
-        <div class="pied-contenu">
-            <img src="/img/btw.jpeg" alt="" width="40" height="40">
-            <p>Servi par Cserver · <a href="/">accueil</a> · <a href="/about.html">à propos</a></p>
-        </div>
-    </footer>
 
     <script type="module" src="/js/commun.js"></script>
     <script type="module" src="/js/livre.js"></script>

@@ -11,7 +11,7 @@ expect "fichier absent"                 404 "$URL/nope"
 expect "remontée de dossier refusée"    404 --path-as-is "$URL/../server.c"
 expect "query string ignorée"           200 "$URL/index.html?fbclid=x"
 mime "type HTML"                        "text/html"        "$URL/index.html"
-mime "type CSS"                         "text/css"         "$URL/css/commun.css"
+mime "type CSS"                         "text/css"         "$URL/css/style.css"
 mime "type JS"                          "text/javascript"  "$URL/js/api.js"
 mime "type JPEG (.jpeg)"                "image/jpeg"       "$URL/img/btw.jpeg"
 mime "type SVG"                         "image/svg+xml"    "$URL/favicon.svg"
@@ -136,11 +136,11 @@ expect "autre IP non bloquée"           201 -H 'X-Forwarded-For: 198.51.100.21'
 
 echo "== keep-alive (plusieurs requêtes par connexion)"
 # num_connects : 1 si curl a ouvert une connexion pour cette requête, 0 s'il a réutilisé la précédente
-CONNEXIONS=$(curl -s -o /dev/null -o /dev/null -w '%{num_connects}' "$URL/" "$URL/css/commun.css")
+CONNEXIONS=$(curl -s -o /dev/null -o /dev/null -w '%{num_connects}' "$URL/" "$URL/css/style.css")
 [ "$CONNEXIONS" = "10" ] && ok "2e requête sur la même connexion" || fail "connexion non réutilisée (num_connects : $CONNEXIONS)"
-CONNEXIONS=$(curl -s -o /dev/null -o /dev/null -w '%{num_connects}' -H 'Connection: close' "$URL/" "$URL/css/commun.css")
+CONNEXIONS=$(curl -s -o /dev/null -o /dev/null -w '%{num_connects}' -H 'Connection: close' "$URL/" "$URL/css/style.css")
 [ "$CONNEXIONS" = "11" ] && ok "Connection: close respecté" || fail "Connection: close ignoré (num_connects : $CONNEXIONS)"
-CONNEXIONS=$(curl -s --http1.0 -o /dev/null -o /dev/null -w '%{num_connects}' "$URL/" "$URL/css/commun.css")
+CONNEXIONS=$(curl -s --http1.0 -o /dev/null -o /dev/null -w '%{num_connects}' "$URL/" "$URL/css/style.css")
 [ "$CONNEXIONS" = "11" ] && ok "HTTP/1.0 : une connexion par requête" || fail "HTTP/1.0 gardé ouvert (num_connects : $CONNEXIONS)"
 header "réponse HTTP/1.1 : keep-alive"   "Connection: keep-alive" "$URL/"
 header "réponse HTTP/1.0 : close"       "Connection: close" --http1.0 "$URL/"
@@ -152,7 +152,7 @@ expect "corps en morceaux (chunked) refusé" 501 -H 'Transfer-Encoding: chunked'
 
 # Pipelining : trois requêtes envoyées d'un coup, sans attendre les réponses
 REPONSES=$(timeout 5 bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT
-printf 'GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /nope HTTP/1.1\r\nHost: x\r\n\r\nGET /css/commun.css HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' >&3
+printf 'GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /nope HTTP/1.1\r\nHost: x\r\n\r\nGET /css/style.css HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' >&3
 cat <&3" | grep -a '^HTTP/1.1' | cut -d' ' -f2 | tr -d '\r' | tr '\n' ' ')
 [ "$REPONSES" = "200 404 200 " ] && ok "pipelining : 3 réponses dans l'ordre" || fail "pipelining : réponses « $REPONSES »"
 
@@ -207,13 +207,13 @@ CODE=$(raw $'GET _old/secret.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\
 [ "$CODE" = "400" ] && ok "cible sans / refusée (dossier voisin inaccessible)" || fail "cible sans / : $CODE"
 
 # HEAD : mêmes en-têtes que GET, sans le corps
-expect "HEAD sur un fichier"            200 -I "$URL/css/commun.css"
-raw $'HEAD /css/commun.css HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' > "$TMP/head"
-grep -qa "Content-Length: $(stat -c %s "$TMP/app/public/css/commun.css")" "$TMP/head" && ok "HEAD : taille du fichier annoncée" || fail "HEAD : Content-Length absent ou faux"
+expect "HEAD sur un fichier"            200 -I "$URL/css/style.css"
+raw $'HEAD /css/style.css HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' > "$TMP/head"
+grep -qa "Content-Length: $(stat -c %s "$TMP/app/public/css/style.css")" "$TMP/head" && ok "HEAD : taille du fichier annoncée" || fail "HEAD : Content-Length absent ou faux"
 sans_corps < "$TMP/head" && ok "HEAD fichier : aucun corps envoyé" || fail "HEAD fichier : corps envoyé ($(wc -c < "$TMP/head") octets)"
 raw $'HEAD /api/stats HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' | sans_corps && ok "HEAD route Lua : aucun corps envoyé" || fail "HEAD route Lua : corps envoyé"
 raw $'HEAD /nope HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' | sans_corps && ok "HEAD 404 : aucun corps envoyé" || fail "HEAD 404 : corps envoyé"
-REPONSES=$(raw $'HEAD /css/commun.css HTTP/1.1\r\nHost: x\r\n\r\nGET /nope HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' | grep -a '^HTTP/1.1' | cut -d' ' -f2 | tr '\n' ' ')
+REPONSES=$(raw $'HEAD /css/style.css HTTP/1.1\r\nHost: x\r\n\r\nGET /nope HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' | grep -a '^HTTP/1.1' | cut -d' ' -f2 | tr '\n' ' ')
 [ "$REPONSES" = "200 404 " ] && ok "HEAD puis GET sur la même connexion" || fail "HEAD puis GET : « $REPONSES »"
 
 # Fichiers statiques : seulement GET et HEAD

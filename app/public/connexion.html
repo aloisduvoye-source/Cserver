@@ -5,46 +5,27 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Connexion — Cserver</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/css/commun.css">
+    <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
-    <header class="barre">
-        <nav class="barre-contenu">
-            <a class="logo" href="/"><span class="logo-signe">C</span>server</a>
-            <div class="liens">
-                <a href="/">Accueil</a>
-                <a href="/livre.html">Livre d'or</a>
-                <a href="/about.html">À propos</a>
-                <a id="lien-compte" class="pilule" href="/connexion.html">Connexion</a>
-                <button id="theme" class="bouton-theme" type="button" aria-label="Changer de thème">◐</button>
-            </div>
-        </nav>
-    </header>
+    <nav><a href="/">Accueil</a> · <a href="/livre.html">Livre d'or</a> · <a href="/about.html">À propos</a> · <a id="lien-compte" href="/connexion.html">Connexion</a></nav>
 
-    <main class="page etroite">
-        <p class="surtitre">Compte</p>
+    <main>
         <h1>Connexion</h1>
 
-        <form id="login" class="carte formulaire">
+        <form id="login">
             <label>Nom d'utilisateur
                 <input name="username" autocomplete="username" required>
             </label>
             <label>Mot de passe
                 <input name="password" type="password" autocomplete="current-password" required>
             </label>
-            <button class="bouton principal" type="submit">Se connecter</button>
-            <p id="statut" class="statut"></p>
+            <button type="submit">Se connecter</button>
+            <p id="statut"></p>
         </form>
 
-        <p class="lien-bas">Pas encore de compte ? <a href="/inscription.html">Inscris-toi</a>.</p>
+        <p>Pas encore de compte ? <a href="/inscription.html">Inscris-toi</a>.</p>
     </main>
-
-    <footer class="pied">
-        <div class="pied-contenu">
-            <img src="/img/btw.jpeg" alt="" width="40" height="40">
-            <p>Servi par Cserver · <a href="/">accueil</a> · <a href="/about.html">à propos</a></p>
-        </div>
-    </footer>
 
     <script type="module" src="/js/commun.js"></script>
     <script type="module" src="/js/connexion.js"></script>
