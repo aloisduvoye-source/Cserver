@@ -15,9 +15,6 @@ local defaults = {
     cookie_secure = true,
     -- Comptes et sessions (lib/auth.lua) : crée leurs tables au démarrage
     auth = false,
-    -- Comptes qui reçoivent le rôle admin au démarrage (et à leur inscription) ; les autres
-    -- comptes admin redeviennent user. Exemple : { "alois" }
-    admin_users = {},
 }
 
 local server_keys = {

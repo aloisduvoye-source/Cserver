@@ -34,7 +34,7 @@ rm -f "$TMP"/app/db/*.db*
 
 # Config de test : la copie charge la config de l'application, puis la complète avec
 # tests/config_test.lua (valeurs imposées aux tests, s'il existe) et le port de test.
-# Les tests ne dépendent ainsi pas des réglages de l'application (admin_users, limites...).
+# Les tests ne dépendent ainsi pas des réglages de l'application (limites, délais...).
 CONF=$TMP/app/config.lua
 CONF_TEST=$ROOT/tests/config_test.lua
 [ -f "$CONF" ] && mv "$CONF" "$TMP/app/config.base.lua"

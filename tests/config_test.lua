@@ -18,7 +18,4 @@ return {
     register_window = 3600,
     cookie_secure = true,
     auth = true,
-
-    -- Administration : compte créé par les tests pour vérifier la page admin
-    admin_users = { "admin_test" },
 }

@@ -29,7 +29,6 @@ function account.register(req)
                                          username, auth.hash_password(password))
     if not created then http.fail(409, "nom d'utilisateur déjà pris") end
     auth.record_registration(ip)
-    roles.sync()   -- au cas où ce nom figure dans admin_users
 
     return 201, { username = username }, { ["Set-Cookie"] = auth.create_session(user_id) }
 end

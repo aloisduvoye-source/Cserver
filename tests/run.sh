@@ -186,8 +186,10 @@ expect "rôle d'un compte normal"        200 -b "$JAR" "$URL/api/me"
 contains "role user"                    '"role":"user"'
 JAR_ADMIN=$TMP/cookies_admin
 expect "inscription du compte admin"    201 -c "$JAR_ADMIN" -d 'username=admin_test&password=motdepasse1' "$URL/api/register"
+# Rôle admin donné directement dans la base de test, comme en production
+python3 -I -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); db.execute("UPDATE users SET role = ? WHERE username = ?", ("admin", "admin_test")); db.commit()' "$TMP/app/db/data.db"
 expect "rôle du compte admin"           200 -b "$JAR_ADMIN" "$URL/api/me"
-contains "role admin (admin_users)"     '"role":"admin"'
+contains "role admin (donné en base)"   '"role":"admin"'
 expect "page admin : admin"             200 -b "$JAR_ADMIN" "$URL/api/admin"
 contains "contenu de la page"           "Espace admin"
 mime "page admin en HTML"               "text/html; charset=utf-8" -b "$JAR_ADMIN" "$URL/api/admin"
