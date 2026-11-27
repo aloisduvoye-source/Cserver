@@ -54,3 +54,5 @@ make new DIR=~/nouveauProjet   # nouveau projet : framework + application minima
 Modules du framework : le noyau (`router`, `http`, `json`, `util`, `config`) est toujours chargé ; `check` et `db` (SQLite) seulement si une route ou `init()` les utilise ; `auth` (comptes, sessions, Argon2) seulement avec `auth = true` dans `config.lua`, qui crée aussi ses tables au démarrage.
 
 Les réglages sont dans `app/config.lua` (une clé absente prend sa valeur par défaut, une clé inconnue empêche le démarrage). Il suffit de redémarrer le serveur après une modification, sans recompiler. `./server --get port` affiche la valeur réellement utilisée.
+
+En production, `preload = true` charge `app.lua` et les modules une seule fois, avant les `fork()` : une route `/api/` passe d'environ 2,4 ms à 0,6 ms de traitement, mais une modification du code Lua demande alors un redémarrage (`systemctl restart`, sans coupure grâce à l'arrêt propre).

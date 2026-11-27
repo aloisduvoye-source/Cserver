@@ -162,17 +162,27 @@ static void lua_time_hook(lua_State *L, lua_Debug *ar){
 	}
 }
 
+// preload = true : état préparé par le parent avant les fork() (app.lua, modules, init()),
+// hérité par chaque enfant. Sinon NULL : un état neuf par requête, code rechargé à chaque fois.
+static lua_State *preloaded = NULL;
+
+// Fin de requête : l'état préchargé est gardé (pile vidée), un état neuf est fermé
+static void release(lua_State *L){
+	if (L == preloaded) lua_settop(L, 0);
+	else lua_close(L);
+}
+
 void handle_lua(int client, const char *ip, const char *method, const char *path,
                 const char *query, const char *headers, const char *body, size_t body_len){
-	lua_State *L = new_lua_state();
+	lua_State *L = preloaded ? preloaded : new_lua_state();
 	clock_gettime(CLOCK_MONOTONIC, &lua_deadline);
 	lua_deadline.tv_sec += cfg.lua_timeout;
 	lua_sethook(L, lua_time_hook, LUA_MASKCOUNT, 10000);
 
-	if (luaL_dofile(L, "app.lua") != LUA_OK){
+	if (!preloaded && luaL_dofile(L, "app.lua") != LUA_OK){
 		fprintf(stderr, "app.lua: %s\n", lua_tostring(L, -1));
 		send_error(client, 500);
-		lua_close(L);
+		release(L);
 		return;
 	}
 
@@ -189,7 +199,7 @@ void handle_lua(int client, const char *ip, const char *method, const char *path
 	if (lua_pcall(L, 1, 3, 0) != LUA_OK){
 		fprintf(stderr, "handle(): %s\n", lua_tostring(L, -1));
 		send_error(client, 500);
-		lua_close(L);
+		release(L);
 		return;
 	}
 
@@ -200,7 +210,7 @@ void handle_lua(int client, const char *ip, const char *method, const char *path
 	    || !(lua_isstring(L, body_idx) || lua_isnil(L, body_idx))){
 		fprintf(stderr, "handle() doit renvoyer status (entier), en-têtes (table), corps (chaîne)\n");
 		send_error(client, 500);
-		lua_close(L);
+		release(L);
 		return;
 	}
 
@@ -214,7 +224,7 @@ void handle_lua(int client, const char *ip, const char *method, const char *path
 	if (build_headers(L, headers_idx, status, len, header, sizeof(header), &hlen) < 0){
 		fprintf(stderr, "handle(): en-têtes invalides (nom vide, retour à la ligne ou trop longs)\n");
 		send_error(client, 500);
-		lua_close(L);
+		release(L);
 		return;
 	}
 
@@ -222,7 +232,7 @@ void handle_lua(int client, const char *ip, const char *method, const char *path
 		write_all(client, resp, len);
 	}
 
-	lua_close(L);
+	release(L);
 }
 
 int init_lua(void){
@@ -234,18 +244,25 @@ int init_lua(void){
 		return -1;
 	}
 
-	lua_getglobal(L, "init");
-	if (!lua_isfunction(L, -1)){
-		lua_close(L);   // init() est facultative
-		return 0;
-	}
-
-	if (lua_pcall(L, 0, 0, 0) != LUA_OK){
+	lua_getglobal(L, "init");   // facultative
+	if (lua_isfunction(L, -1) && lua_pcall(L, 0, 0, 0) != LUA_OK){
 		fprintf(stderr, "init(): %s\n", lua_tostring(L, -1));
 		lua_close(L);
 		return -1;
 	}
 
-	lua_close(L);
+	if (!cfg.preload){
+		lua_close(L);
+		return 0;
+	}
+	// Aucune connexion SQLite ne doit passer le fork() : partagée entre processus, elle
+	// corromprait la base. Chaque enfant ouvrira la sienne.
+	if (luaL_dostring(L, "local db = package.loaded['lib.db'] if db then db.close() end") != LUA_OK){
+		fprintf(stderr, "preload: %s\n", lua_tostring(L, -1));
+		lua_close(L);
+		return -1;
+	}
+	lua_settop(L, 0);
+	preloaded = L;
 	return 0;
 }

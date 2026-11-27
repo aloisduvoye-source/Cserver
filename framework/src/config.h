@@ -13,6 +13,7 @@ struct config {
 	int keepalive_timeout;   // secondes d'attente de la requête suivante
 	int keepalive_max;       // requêtes par connexion
 	int lua_timeout;         // secondes d'exécution d'une route Lua, au-delà : 500
+	int preload;             // 1 : Lua chargé une fois avant les fork() (production)
 };
 
 extern struct config cfg;

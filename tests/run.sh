@@ -277,6 +277,25 @@ header "réponse personnelle : no-store" "Cache-Control: no-store" -b "$JAR" "$U
 header "pose d'un cookie : no-store"    "Cache-Control: no-store" -d 'username=alice&password=motdepasse1' "$URL/api/login"
 curl -s -D - -o /dev/null "$URL/api/stats" | grep -qi '^Cache-Control' && fail "/api/stats (public) marqué no-store" || ok "réponse publique : pas de no-store"
 
+echo "== preload (Lua chargé une fois avant les fork)"
+command cp -r "$TMP/app" "$TMP/app3" && rm -f "$TMP"/app3/db/*.db*
+PORT3=$((PORT + 2)); URL3=http://localhost:$PORT3
+sed -i "s/^config.port = .*/config.port = $PORT3\nconfig.preload = true/" "$TMP/app3/config.lua"
+"$SERVER" "$TMP/app3" > "$TMP/server3.log" 2>&1 &
+PID3=$!
+for _ in $(seq 50); do ss -ltn | grep -q ":$PORT3 " && break; sleep 0.1; done
+[ "$("$SERVER" --get preload "$TMP/app3")" = "true" ] && ok "preload activé" || fail "preload non activé"
+expect "preload : route publique"       200 "$URL3/api/stats"
+JAR3=$TMP/cookies3
+expect "preload : inscription"          201 -c "$JAR3" -d 'username=prechargee&password=motdepasse1' "$URL3/api/register"
+expect "preload : session"              200 -b "$JAR3" "$URL3/api/me"
+N=$(for i in $(seq 20); do curl -s -o /dev/null -w '%{http_code}\n' -b "$JAR3" -d "message=p$i" "$URL3/api/messages" & done; wait)
+[ "$(grep -c '^201$' <<< "$N")" = 20 ] && ok "preload : 20 écritures simultanées" || fail "preload : écritures simultanées ($(grep -c '^201$' <<< "$N")/20)"
+echo 'return { routes = {} }' > "$TMP/app3/routes/stats.lua"
+expect "preload : code chargé une fois (route modifiée ignorée)" 200 "$URL3/api/stats"
+kill -TERM "$PID3"; wait "$PID3" 2>/dev/null
+grep -E '^(handle\(\)|init\(\)|app\.lua|preload):' "$TMP/server3.log" && fail "preload : erreurs dans le journal" || ok "preload : journal sans erreur"
+
 echo "== plafond de clients simultanés ($MAX_CLIENTS connexions muettes, ~$((TIMEOUT + 1)) s)"
 IDLE=()
 for _ in $(seq "$MAX_CLIENTS"); do
