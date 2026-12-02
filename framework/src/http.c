@@ -302,7 +302,23 @@ static int process_request(int client, const char *ip, char *buf, size_t *total,
 		query = question + 1;
 	}
 	snprintf(journal.path, sizeof(journal.path), "%s", path);
-	int is_api = strncmp(path, "/api/", 5) == 0;
+
+	// Décodé pour chercher le fichier ; une route Lua reçoit le chemin brut (le routeur décode
+	// les paramètres). % mal formé : connexion fermée, le corps n'a pas été lu
+	char decoded[256];
+	snprintf(decoded, sizeof(decoded), "%s", path);
+	if (url_decode(decoded) < 0){
+		set_keep_alive(0);
+		send_error(client, 400);
+		return -1;
+	}
+	// « .. » cherché après décodage, sinon /%2e%2e/ deviendrait /../
+	int traversal = strstr(decoded, "..") != NULL;
+
+	// Un fichier de webmedia est servi par le C ; tout autre chemin part vers Lua
+	char filename[PATH_MAX], location[512];
+	enum static_kind kind = traversal ? STATIC_NONE
+		: resolve_static(path, decoded, query, filename, sizeof(filename), location, sizeof(location));
 
 	// Expect: 100-continue : le client attend notre feu vert avant d'envoyer le corps
 	// (curl le fait au-delà de 1 Mo, et attend 1 s sans réponse)
@@ -314,7 +330,7 @@ static int process_request(int client, const char *ip, char *buf, size_t *total,
 	char body_file[PATH_MAX] = "";
 	if (content_length > max - header_size){
 		// Seulement vers une route Lua dont la garde (accept_upload) accepte, avant le corps
-		if (!is_api || strstr(path, "..") != NULL || content_length > (size_t)cfg.max_upload){
+		if (kind != STATIC_NONE || traversal || content_length > (size_t)cfg.max_upload){
 			send_error(client, 413);
 			if (!wants_continue) drain(client);
 			return -1;
@@ -355,12 +371,12 @@ static int process_request(int client, const char *ip, char *buf, size_t *total,
 		: (conn != NULL && has_token(conn, value_len, "keep-alive"));
 	set_keep_alive(wanted && !last);
 
-	if (strstr(path, "..") != NULL){
+	if (traversal){
 		send_error(client, 404);
 		return 0;
 	}
 
-	if (is_api){
+	if (kind == STATIC_NONE){
 		if (body_file[0] != '\0'){
 			handle_lua(client, ip, method, path, query, headers, "", 0, body_file);
 			unlink(body_file);   // sans effet si la route l'a déjà déplacé
@@ -374,18 +390,11 @@ static int process_request(int client, const char *ip, char *buf, size_t *total,
 		send_response(client, 405, "text/plain", "Allow: GET, HEAD\r\n", "405 Method Not Allowed\n");
 		return 0;
 	}
-
-	// « .. » revérifié après décodage, sinon /%2e%2e/ deviendrait /../ (le Lua décode /api/ lui-même)
-	if (url_decode(path) < 0){
-		set_keep_alive(0);
-		send_error(client, 400);
-		return -1;
+	if (kind == STATIC_REDIRECT){
+		send_redirect(client, location);
+	} else {
+		serve_static(client, filename, headers);
 	}
-	if (strstr(path, "..") != NULL){
-		send_error(client, 404);
-		return 0;
-	}
-	serve_static(client, path, headers);
 	return 0;
 }
 

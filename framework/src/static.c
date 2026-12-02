@@ -58,12 +58,71 @@ void send_file_content(int client, const char *filename){
 	close(file);
 }
 
-void serve_static(int client, const char *path, const char *headers){
-	char filename[512];
-	snprintf(filename, sizeof(filename), "%s%s", cfg.webmedia, strcmp(path, "/") == 0 ? "/index.html" : path);
-
+static int is_file(const char *filename){
 	struct stat info;
-	if (stat(filename, &info) < 0 || !S_ISREG(info.st_mode) || access(filename, R_OK) < 0){
+	return stat(filename, &info) == 0 && S_ISREG(info.st_mode) && access(filename, R_OK) == 0;
+}
+
+// cfg.webmedia + path + suffix ; 0 si le résultat ne tient pas (jamais tronqué : un nom coupé
+// pourrait désigner un autre fichier)
+static int build(char *out, size_t size, const char *path, const char *suffix){
+	int n = snprintf(out, size, "%s%s%s", cfg.webmedia, path, suffix);
+	return n >= 0 && (size_t)n < size;
+}
+
+static int ends_with(const char *s, const char *suffix){
+	size_t len = strlen(s), slen = strlen(suffix);
+	return len >= slen && strcmp(s + len - slen, suffix) == 0;
+}
+
+// Location : les len premiers octets de raw, add, puis la query string ; 0 si trop long
+static int set_location(char *location, size_t size, const char *raw, size_t len, const char *add, const char *query){
+	int n = snprintf(location, size, "%.*s%s%s%s", (int)len, raw, add, query[0] ? "?" : "", query);
+	return n >= 0 && (size_t)n < size;
+}
+
+enum static_kind resolve_static(const char *raw, const char *path, const char *query,
+                                char *filename, size_t size, char *location, size_t location_size){
+	// Location est construite avec le chemin brut : le chemin décodé pourrait contenir un retour
+	// à la ligne (%0D%0A). « // » en tête ferait une adresse vers un autre site (//exemple.com)
+	int can_redirect = strstr(raw, "//") == NULL;
+
+	// "/" ou "/blog/" : index.html du dossier
+	if (ends_with(path, "/")){
+		return build(filename, size, path, "index.html") && is_file(filename) ? STATIC_FILE : STATIC_NONE;
+	}
+
+	if (build(filename, size, path, "") && is_file(filename)){
+		// Une seule adresse par page : "/doc.html" -> "/doc", "/blog/index.html" -> "/blog/"
+		size_t len = strlen(raw);
+		if (can_redirect && ends_with(raw, "/index.html")){
+			if (set_location(location, location_size, raw, len - strlen("index.html"), "", query)) return STATIC_REDIRECT;
+		} else if (can_redirect && ends_with(raw, ".html") && !ends_with(raw, "/.html")){
+			if (set_location(location, location_size, raw, len - strlen(".html"), "", query)) return STATIC_REDIRECT;
+		}
+		return STATIC_FILE;
+	}
+
+	// "/doc" -> doc.html
+	if (build(filename, size, path, ".html") && is_file(filename)) return STATIC_FILE;
+
+	// "/blog" -> "/blog/" (dossier avec un index.html) : ses liens relatifs partent du dossier
+	if (can_redirect && build(filename, size, path, "/index.html") && is_file(filename)
+	    && set_location(location, location_size, raw, strlen(raw), "/", query)){
+		return STATIC_REDIRECT;
+	}
+	return STATIC_NONE;
+}
+
+void send_redirect(int client, const char *location){
+	char extra[600];
+	snprintf(extra, sizeof(extra), "Location: %s\r\n", location);
+	send_response(client, 301, "text/plain", extra, "301 Moved Permanently\n");
+}
+
+void serve_static(int client, const char *filename, const char *headers){
+	struct stat info;
+	if (stat(filename, &info) < 0 || !S_ISREG(info.st_mode)){
 		send_error(client, 404);
 		return;
 	}

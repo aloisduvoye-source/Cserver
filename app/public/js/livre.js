@@ -62,11 +62,11 @@ async function verifierCompte() {
 
     user = await utilisateurConnecte();
     if (user) {
-        lien.href = "/compte.html";
+        lien.href = "/compte";
         lien.textContent = "mon compte";
         zone.replaceChildren(`Connecté en tant que ${user.username} (`, lien, ")");
     } else {
-        lien.href = "/connexion.html";
+        lien.href = "/connexion";
         lien.textContent = "Connecte-toi";
         zone.replaceChildren(lien, " pour écrire un message.");
     }

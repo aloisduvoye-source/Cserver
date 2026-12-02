@@ -39,6 +39,13 @@ function http.file(path, headers)
     return http.response(200, nil, all)
 end
 
+-- Page HTML de pages_dir (http.page("livre.html")), envoyée comme http.file
+function http.page(name, headers)
+    local all = { ["Content-Type"] = "text/html; charset=utf-8" }
+    for k, v in pairs(headers or {}) do all[k] = v end
+    return http.file(require("lib.config").pages_dir .. "/" .. name, all)
+end
+
 -- Interrompt la route : le routeur répond status et message (pas besoin de return)
 function http.fail(status, message)
     error(setmetatable({ status = status, message = message or "" }, HttpError), 0)

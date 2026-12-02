@@ -1,5 +1,6 @@
--- Appelés par le C : init() au démarrage, handle(req) pour chaque requête /api/,
--- accept_upload(req) avant de recevoir un corps plus gros que max_request (envoi de fichier)
+-- Appelés par le C : init() au démarrage, handle(req) pour chaque requête qui ne vise pas un
+-- fichier de public/, accept_upload(req) avant de recevoir un corps plus gros que max_request
+-- (envoi de fichier)
 local router = require("lib.router")
 local db = require("lib.db")
 

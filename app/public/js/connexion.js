@@ -1,6 +1,6 @@
 import { brancherFormulaire, redirigerSiConnecte } from "/js/api.js";
 
-redirigerSiConnecte("/compte.html");
+redirigerSiConnecte("/compte");
 
 brancherFormulaire(document.getElementById("login"), "/api/login",
-    document.getElementById("statut"), () => location.assign("/compte.html"));
+    document.getElementById("statut"), () => location.assign("/compte"));

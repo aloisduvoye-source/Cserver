@@ -7,11 +7,11 @@ if (lien) {
     const user = await utilisateurConnecte();
     if (user) {
         lien.textContent = user.username;
-        lien.href = "/compte.html";
+        lien.href = "/compte";
         // Simple raccourci : la page elle-même est protégée côté serveur (403 sinon)
         if (user.role === "admin") {
             const admin = document.createElement("a");
-            admin.href = "/api/admin";
+            admin.href = "/admin";
             admin.textContent = "Admin";
             lien.before(admin, " · ");
         }

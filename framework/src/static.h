@@ -16,7 +16,21 @@ int is_not_modified(const char *headers, time_t mtime);
 // Contenu de filename, par morceaux (sans en-têtes)
 void send_file_content(int client, const char *filename);
 
-// Envoie le fichier cfg.webmedia + path ("/" -> "/index.html"), ou une 404
-void serve_static(int client, const char *path, const char *headers);
+// Ce que désigne un chemin dans cfg.webmedia (voir resolve_static)
+enum static_kind { STATIC_NONE, STATIC_FILE, STATIC_REDIRECT };
+
+// raw : chemin brut de la requête, path : le même décodé (%XX), sans « .. ».
+//   STATIC_FILE     : filename rempli. "/x" -> x, sinon x.html ; "/dossier/" -> dossier/index.html
+//   STATIC_REDIRECT : location remplie, adresse canonique du fichier, query string comprise
+//                     ("/doc.html" -> "/doc", "/blog/index.html" -> "/blog/", "/blog" -> "/blog/")
+//   STATIC_NONE     : aucun fichier, la requête est pour Lua
+enum static_kind resolve_static(const char *raw, const char *path, const char *query,
+                                char *filename, size_t size, char *location, size_t location_size);
+
+// 301 vers location
+void send_redirect(int client, const char *location);
+
+// Envoie filename (trouvé par resolve_static), ou 304 si le navigateur l'a déjà
+void serve_static(int client, const char *filename, const char *headers);
 
 #endif

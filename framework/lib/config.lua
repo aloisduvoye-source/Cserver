@@ -2,7 +2,7 @@
 local defaults = {
     db_path = "db/data.db",
     schema_path = "db/schema.sql",
-    private_dir = "private",              -- pages protégées : jamais servies par le C, seulement par une route
+    pages_dir = "pages",                  -- pages HTML envoyées par une route (http.page), jamais directement par le C
     migrations_dir = "db/migrations",     -- 001.sql, 002.sql... appliqués dans l'ordre au démarrage
     db_busy_timeout = 2000,               -- ms d'attente si un autre processus utilise la base
     session_duration = 7 * 24 * 3600,     -- secondes

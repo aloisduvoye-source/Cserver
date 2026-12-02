@@ -6,7 +6,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 echo "== fichiers statiques"
 expect "page d'accueil"                 200 "$URL/"
-mime "type HTML"                        "text/html" "$URL/index.html"
+mime "type HTML"                        "text/html" "$URL/"
 expect "fichier absent"                 404 "$URL/nope"
 
 echo "== routes"

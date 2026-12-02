@@ -6,11 +6,11 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 echo "== fichiers statiques"
 expect "page d'accueil"                 200 "$URL/"
-expect "page du livre d'or"             200 "$URL/livre.html"
+expect "page du livre d'or"             200 "$URL/livre"
 expect "fichier absent"                 404 "$URL/nope"
 expect "remontée de dossier refusée"    404 --path-as-is "$URL/../server.c"
-expect "query string ignorée"           200 "$URL/index.html?fbclid=x"
-mime "type HTML"                        "text/html"        "$URL/index.html"
+expect "query string ignorée"           200 "$URL/?fbclid=x"
+mime "type HTML"                        "text/html"        "$URL/doc"
 mime "type CSS"                         "text/css"         "$URL/css/style.css"
 mime "type JS"                          "text/javascript"  "$URL/js/api.js"
 mime "type JPEG (.jpeg)"                "image/jpeg"       "$URL/img/btw.jpeg"
@@ -21,6 +21,33 @@ curl -s --max-time 20 --limit-rate 1M -o "$TMP/recu.bin" "$URL/gros.bin"
 if cmp -s "$TMP/app/public/gros.bin" "$TMP/recu.bin"; then ok "gros fichier reçu en entier (client lent)"
 else fail "gros fichier : $(stat -c %s "$TMP/recu.bin" 2>/dev/null || echo 0) octets reçus sur 2000000"; fi
 
+echo "== adresses sans .html"
+expect "page statique sans .html"       200 "$URL/doc"
+expect "page.html redirigée"            301 "$URL/doc.html"
+header "vers /page"                     "Location: /doc" "$URL/doc.html"
+header "query string gardée"            "Location: /doc?x=1" "$URL/doc.html?x=1"
+mkdir -p "$TMP/app/public/blog"
+echo "index du blog" > "$TMP/app/public/blog/index.html"
+expect "dossier avec /"                 200 "$URL/blog/"
+contains "son index.html"               "index du blog"
+header "dossier sans / redirigé"        "Location: /blog/" "$URL/blog"
+header "dossier/index.html redirigé"    "Location: /blog/" "$URL/blog/index.html"
+expect "// : pas de redirection"        200 --path-as-is "$URL//doc.html"
+expect "fichier sans .html ni route"    404 "$URL/inconnu"
+expect "route hors de /api/"            401 "$URL/admin"
+
+echo "== pages envoyées par une route (pages/)"
+for PAGE in / /livre /compte /connexion /inscription /about; do
+    expect "page $PAGE"                 200 "$URL$PAGE"
+done
+mime "  en HTML"                        "text/html; charset=utf-8" "$URL/livre"
+header "  Last-Modified"                "Last-Modified:" "$URL/livre"
+MODIF=$(curl -sI "$URL/livre" | grep -i '^Last-Modified:' | cut -d' ' -f2- | tr -d '\r')
+expect "  304 si déjà en cache"         304 -H "If-Modified-Since: $MODIF" "$URL/livre"
+expect "  ancienne adresse .html"       404 "$URL/livre.html"
+expect "  pages/ non servi par le C"    404 "$URL/pages/livre.html"
+expect "  POST sur une page"            405 -d 'x=1' "$URL/livre"
+
 echo "== chemins encodés (%XX)"
 echo espace > "$TMP/app/public/mon fichier.txt"
 echo plus > "$TMP/app/public/a+b.txt"
@@ -30,7 +57,7 @@ contains "bon fichier servi"            "espace"
 expect "accent encodé (%C3%A9)"         200 "$URL/caf%C3%A9.txt"
 expect "+ gardé tel quel"               200 "$URL/a+b.txt"
 expect "+ encodé (%2B)"                 200 "$URL/a%2Bb.txt"
-expect "point encodé (%2e)"             200 "$URL/index%2ehtml"
+expect "point encodé (%2e)"             200 "$URL/doc%2ehtml"
 expect "remontée encodée (%2e%2e)"      404 --path-as-is "$URL/%2e%2e/%2e%2e/etc/passwd"
 expect "remontée encodée (%2E%2E%2F)"   404 --path-as-is "$URL/%2E%2E%2Fapp.lua"
 expect "octet nul (%00) refusé"         400 "$URL/index.html%00.jpg"
@@ -49,9 +76,9 @@ header "route Lua : CSP"                "Content-Security-Policy:" "$URL/api/mes
 header "erreur du serveur : nosniff"    "X-Content-Type-Options: nosniff" -X PUT "$URL/api/messages"
 
 echo "== liens des pages (href et src locaux)"
-PAGES=("$TMP"/app/public/*.html)
+PAGES=("$TMP"/app/public/*.html "$TMP"/app/pages/*.html)
 # Sans cette garde, un dossier renommé ferait sauter tous ces tests sans rien signaler
-[ -e "${PAGES[0]}" ] && ok "${#PAGES[@]} pages HTML trouvées" || fail "aucune page HTML dans app/public/ : liens non testés"
+[ "${#PAGES[@]}" -ge 8 ] && ok "${#PAGES[@]} pages HTML trouvées" || fail "${#PAGES[@]} pages HTML dans app/public/ et app/pages/ (8 attendues) : liens pas tous testés"
 for page in "${PAGES[@]}"; do
     for link in $(grep -o '\(href\|src\)="/[^"]*"' "$page" | cut -d'"' -f2 | sort -u); do
         [ "$link" = "/nope" ] && continue   # lien volontairement cassé (démo 404)
@@ -153,13 +180,13 @@ expect "corps en morceaux (chunked) refusé" 501 -H 'Transfer-Encoding: chunked'
 # Pipelining : trois requêtes envoyées d'un coup, sans attendre les réponses
 REPONSES=$(timeout 5 bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT
 printf 'GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /nope HTTP/1.1\r\nHost: x\r\n\r\nGET /css/style.css HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' >&3
-cat <&3" | grep -a '^HTTP/1.1' | cut -d' ' -f2 | tr -d '\r' | tr '\n' ' ')
+cat <&3" | grep -ao 'HTTP/1.1 [0-9]*' | cut -d' ' -f2 | tr '\n' ' ')
 [ "$REPONSES" = "200 404 200 " ] && ok "pipelining : 3 réponses dans l'ordre" || fail "pipelining : réponses « $REPONSES »"
 
 # Limite de requêtes par connexion : la dernière autorisée annonce la fermeture
 N=$((KEEPALIVE_MAX + 5))
 REQUETES=$(for _ in $(seq "$N"); do printf 'GET /nope HTTP/1.1\r\nHost: x\r\n\r\n'; done)
-SERVIES=$(timeout 10 bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT; printf '%s' \"\$1\" >&3; cat <&3" _ "$REQUETES" | grep -ac '^HTTP/1.1')
+SERVIES=$(timeout 10 bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT; printf '%s' \"\$1\" >&3; cat <&3" _ "$REQUETES" | grep -ao 'HTTP/1.1 [0-9]*' | wc -l)
 [ "$SERVIES" = "$KEEPALIVE_MAX" ] && ok "au plus $KEEPALIVE_MAX requêtes par connexion" || fail "limite keepalive_max : $SERVIES réponses sur $N requêtes"
 
 # Connexion inactive : fermée après keepalive_timeout, pas après le timeout général
@@ -180,8 +207,8 @@ echo "== rôles et page admin"
 DB=$TMP/app/db/data.db
 MIGRATION=$(python3 -I -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); cols = [r[1] for r in db.execute("PRAGMA table_info(users)")]; print(db.execute("PRAGMA user_version").fetchone()[0], "role" in cols, "avatar" in cols)' "$DB")
 [ "$MIGRATION" = "2 True True" ] && ok "migrations 001 et 002 appliquées (user_version 2, colonnes role et avatar)" || fail "migration : $MIGRATION"
-expect "page admin : anonyme"           401 "$URL/api/admin"
-expect "page admin : compte normal"     403 -b "$JAR" "$URL/api/admin"
+expect "page admin : anonyme"           401 "$URL/admin"
+expect "page admin : compte normal"     403 -b "$JAR" "$URL/admin"
 expect "rôle d'un compte normal"        200 -b "$JAR" "$URL/api/me"
 contains "role user"                    '"role":"user"'
 JAR_ADMIN=$TMP/cookies_admin
@@ -190,12 +217,12 @@ expect "inscription du compte admin"    201 -c "$JAR_ADMIN" -d 'username=admin_t
 python3 -I -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); db.execute("UPDATE users SET role = ? WHERE username = ?", ("admin", "admin_test")); db.commit()' "$TMP/app/db/data.db"
 expect "rôle du compte admin"           200 -b "$JAR_ADMIN" "$URL/api/me"
 contains "role admin (donné en base)"   '"role":"admin"'
-expect "page admin : admin"             200 -b "$JAR_ADMIN" "$URL/api/admin"
+expect "page admin : admin"             200 -b "$JAR_ADMIN" "$URL/admin"
 contains "contenu de la page"           "Espace admin"
-mime "page admin en HTML"               "text/html; charset=utf-8" -b "$JAR_ADMIN" "$URL/api/admin"
-header "page admin jamais mise en cache" "Cache-Control: no-store" -b "$JAR_ADMIN" "$URL/api/admin"
+mime "page admin en HTML"               "text/html; charset=utf-8" -b "$JAR_ADMIN" "$URL/admin"
+header "page admin jamais mise en cache" "Cache-Control: no-store" -b "$JAR_ADMIN" "$URL/admin"
 expect "pas de copie statique (admin.html)" 404 "$URL/admin.html"
-expect "dossier private/ non servi"     404 "$URL/private/admin.html"
+expect "dossier pages/ non servi"       404 "$URL/pages/admin.html"
 
 echo "== envoi de fichiers (framework)"
 UP=$TMP/app/$(get upload_dir)
@@ -257,7 +284,7 @@ expect "au-delà de max_size de la route" 413 --data-binary @"$TMP/6mo.bin" "$UR
 head -c 11000000 /dev/zero > "$TMP/11mo.bin"
 expect "au-delà de max_upload : 413 sans Lua" 413 --data-binary @"$TMP/11mo.bin" "$URL/api/test_upload"
 expect "gros corps vers une route sans upload" 413 --data-binary @"$TMP/brut.bin" "$URL/api/messages"
-expect "gros corps vers un fichier statique" 413 --data-binary @"$TMP/brut.bin" "$URL/index.html"
+expect "gros corps vers un fichier statique" 413 --data-binary @"$TMP/brut.bin" "$URL/css/style.css"
 DEBUT=$(date +%s%N)
 expect "Expect: 100-continue"           200 -H 'Expect: 100-continue' --expect100-timeout 3 -H 'Content-Type: application/octet-stream' --data-binary @"$TMP/brut.bin" "$URL/api/test_upload"
 MS=$(( ($(date +%s%N) - DEBUT) / 1000000 ))
@@ -351,8 +378,8 @@ REPONSES=$(raw $'HEAD /css/style.css HTTP/1.1\r\nHost: x\r\n\r\nGET /nope HTTP/1
 [ "$REPONSES" = "200 404 " ] && ok "HEAD puis GET sur la même connexion" || fail "HEAD puis GET : « $REPONSES »"
 
 # Fichiers statiques : seulement GET et HEAD
-expect "POST sur un fichier statique"   405 -d 'x=1' "$URL/index.html"
-header "405 : méthodes permises"        "Allow: GET, HEAD" -X DELETE "$URL/index.html"
+expect "POST sur un fichier statique"   405 -d 'x=1' "$URL/css/style.css"
+header "405 : méthodes permises"        "Allow: GET, HEAD" -X DELETE "$URL/css/style.css"
 
 # Client lent : un octet par seconde, la requête entière doit arriver en $TIMEOUT s
 DEBUT=$(date +%s)
@@ -454,7 +481,7 @@ if grep -qE "^$DATE 127\.0\.0\.1 GET / 200 [0-9.]+ms$" "$LOG"; then ok "ligne de
 grep -qE " GET /nope 404 " "$LOG" && ok "404 journalisé" || fail "404 absent du journal"
 grep -qE " POST /api/messages 201 " "$LOG" && ok "route Lua journalisée" || fail "POST /api/messages 201 absent du journal"
 grep -qE " - - 503 " "$LOG" && ok "503 du plafond journalisé" || fail "503 absent du journal"
-curl -s -o /dev/null "$URL/index.html?jeton=secret123"
+curl -s -o /dev/null "$URL/?jeton=secret123"
 sleep 0.2
 grep -q "secret123" "$LOG" && fail "la query string apparaît dans le journal" || ok "query string absente du journal"
 bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT; printf 'GET /\033[31mrouge HTTP/1.0\r\n\r\n' >&3; cat <&3 > /dev/null" 2>/dev/null

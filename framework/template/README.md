@@ -11,7 +11,7 @@ app/             le site
   config.lua     réglages (port, adresse, limites, base, sessions...)
   routes/        une fonction par route ; exemple : routes/hello.lua
   public/        fichiers statiques, servis par le C à tout le monde
-  private/       (à créer) pages protégées, servies seulement par une route Lua après vérification
+  pages/         (à créer) pages HTML envoyées par une route Lua (http.page), après vérification si besoin
   db/schema.sql  tables du site (comptes et sessions : fournis par le framework si auth = true
                  dans config.lua, puis req:user() et req:require_user() dans les routes)
 tests/run.sh     tests de bout en bout

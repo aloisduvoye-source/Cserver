@@ -9,10 +9,10 @@
     <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
-    <!-- Page servie par GET /api/admin (app/routes/admin.lua), seulement au rôle admin.
+    <!-- Page servie par GET /admin (app/routes/admin.lua), seulement au rôle admin.
          Elle n'est pas dans public/ : le serveur C l'enverrait à n'importe qui.
-         Liens absolus (/css/...) : l'adresse de la page est /api/admin. -->
-    <nav><a href="/">Accueil</a> · <a href="/livre.html">Livre d'or</a> · <a href="/doc.html">Doc</a> · <a href="/about.html">À propos</a> · <a id="lien-compte" href="/connexion.html">Connexion</a></nav>
+         Liens absolus (/css/...) : ils marchent quelle que soit l'adresse de la page. -->
+    <nav><a href="/">Accueil</a> · <a href="/livre">Livre d'or</a> · <a href="/doc">Doc</a> · <a href="/about">À propos</a> · <a id="lien-compte" href="/connexion">Connexion</a></nav>
 
     <main>
         <h1>Espace admin</h1>

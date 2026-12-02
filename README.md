@@ -18,12 +18,12 @@ app/             l'application (un autre projet = un autre dossier comme celui-c
                  avant un envoi de fichier
   routes/        une fonction par route
   util/          modules propres à l'application, partagés par les routes (ex. util/roles.lua)
-  public/        fichiers statiques, servis par le C à tout le monde (pages, CSS, JS, images)
+  public/        fichiers statiques, servis par le C à tout le monde (CSS, JS, images, doc.html)
   config.lua     réglages (port, adresse, limites, base, sessions...), lus au démarrage
   db/schema.sql  schéma appliqué au démarrage (db/data.db est créé à côté, non suivi par git)
   db/migrations/ 001.sql, 002.sql... : modifications des tables existantes, appliquées une fois
-  private/       pages protégées : jamais servies par le C, seulement par une route Lua après
-                 vérification (ex. private/admin.html, servie par GET /api/admin)
+  pages/         pages HTML envoyées par une route Lua (routes/pages.lua : /livre -> livre.html),
+                 jamais par le C ; une route peut vérifier avant (ex. /admin, routes/admin.lua)
   uploads/       fichiers envoyés par les visiteurs (ex. uploads/avatars/), non suivi par git
 tests/run.sh     tests de bout en bout sur une copie de app/
 ```

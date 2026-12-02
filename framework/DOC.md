@@ -7,7 +7,7 @@ local db = require("lib.db")
 local http = require("lib.http")
 ```
 
-Le serveur C sert lui-même les fichiers de `public/` et confie chaque requête `/api/` à Lua : il appelle `handle(req)` dans `app.lua`, qui la passe au routeur. Une route est une simple fonction qui reçoit `req` et renvoie une réponse.
+Le serveur C sert lui-même les fichiers de `public/` et confie toute autre requête à Lua : il appelle `handle(req)` dans `app.lua`, qui la passe au routeur. Une route est une simple fonction qui reçoit `req` et renvoie une réponse.
 
 Le **noyau** (`router`, `http`, `json`, `util`, `config`) est chargé à chaque requête. Les modules **optionnels** (`check`, `db`, `upload`, `auth`) ne sont chargés que si une route ou `init()` s'en sert : un site sans base n'a pas besoin de SQLite, un site sans comptes pas d'Argon2.
 
@@ -62,8 +62,8 @@ app/
   app.lua         liste des modules de routes, fonctions appelées par le C
   config.lua      réglages (voir config)
   routes/         les routes, un fichier par sujet
-  public/         fichiers statiques, servis à tout le monde
-  private/        pages servies seulement par une route, après vérification (à créer)
+  public/         fichiers statiques, servis par le C à tout le monde (CSS, JS, images, pages fixes)
+  pages/          pages HTML envoyées par une route (http.page), à l'adresse de la route (à créer)
   db/schema.sql   tables de l'application
   db/migrations/  modifications des tables : 001.sql, 002.sql... (à créer)
   uploads/        fichiers envoyés par les visiteurs (créé au premier envoi)
@@ -102,12 +102,23 @@ Derrière un reverse proxy (Caddy, nginx), c'est lui qui reçoit la connexion HT
 1. **Accepter** (`main.c`) : le processus parent accepte la connexion. Au-delà de `max_clients` connexions en cours, il répond lui-même 503 et ferme. Sinon il crée un processus enfant (`fork`) qui s'occupera de toute cette connexion, et retourne attendre la suivante.
 2. **Lire les en-têtes** (`http.c`) : l'enfant lit jusqu'à la ligne vide, dans un tampon de `max_request` octets (413 au-delà), et en `timeout` secondes au plus pour la requête entière (408 sinon : un client qui enverrait un octet de temps en temps ne bloque pas le processus).
 3. **Vérifier** : ligne de requête mal formée ou cible sans `/` initial : 400 ; `Transfer-Encoding` (corps en morceaux) : 501.
-4. **Lire le corps** : exactement `Content-Length` octets. S'il tient dans le tampon, il reste en mémoire. Sinon, seulement vers une route `/api/` qui l'accepte, et jusqu'à `max_upload` : le C demande d'abord à Lua (`router.accept_upload`), puis écrit le corps dans un fichier temporaire au fur et à mesure.
-5. **Aiguiller** : un chemin contenant `..` donne 404. Un chemin qui commence par `/api/` part vers Lua ; tout autre chemin est un fichier statique.
+4. **Lire le corps** : exactement `Content-Length` octets. S'il tient dans le tampon, il reste en mémoire. Sinon, seulement vers une route qui l'accepte, et jusqu'à `max_upload` : le C demande d'abord à Lua (`router.accept_upload`), puis écrit le corps dans un fichier temporaire au fur et à mesure.
+Avant de lire le corps, le C décode les `%XX` du chemin (400 si mal formé) et cherche s'il désigne un fichier de `webmedia` (voir « Fichier statique »).
+5. **Aiguiller** : un chemin contenant `..`, même encodé (`%2e%2e`), donne 404. Un chemin qui désigne un fichier est servi par le C ; tout autre chemin part vers Lua, qui répond 404 si aucune route ne correspond. Un fichier passe donc avant une route de même adresse.
 
 ### Fichier statique
 
-Seulement GET et HEAD (405 sinon). Le C décode les `%XX` du chemin, revérifie `..`, puis envoie le fichier de `webmedia` (`/` -> `/index.html`), avec un `Content-Type` déduit de l'extension et `Last-Modified`. Si le navigateur a déjà cette version (`If-Modified-Since`), il répond 304 sans corps. Lua n'est pas du tout sollicité.
+Les pages s'écrivent sans `.html` : le fichier `doc.html` répond à `/doc`. Pour un chemin, le C cherche dans `webmedia`, dans l'ordre :
+
+- `/x/` (finit par `/`) : `x/index.html`, donc `/` -> `index.html` ;
+- `/x` : le fichier `x` s'il existe. Si c'est une page (`/doc.html`, `/blog/index.html`), il répond 301 vers son adresse sans `.html` (`/doc`, `/blog/`), query string comprise : une page n'a qu'une adresse ;
+- sinon `x.html` ;
+- sinon, si `x` est un dossier avec un `index.html` : 301 vers `/x/` (les liens relatifs de la page partent du dossier) ;
+- sinon ce n'est pas un fichier : la requête part vers Lua.
+
+Un 301 est gardé en cache par le navigateur : une redirection mise par erreur continue de s'appliquer après correction, jusqu'à ce qu'on vide le cache.
+
+Seulement GET et HEAD (405 sinon). Le C envoie le fichier avec un `Content-Type` déduit de l'extension et `Last-Modified`. Si le navigateur a déjà cette version (`If-Modified-Since`), il répond 304 sans corps. Lua n'est pas du tout sollicité.
 
 ### Côté Lua : la route
 
@@ -155,7 +166,7 @@ En HTTP/1.1, la connexion reste ouverte (keep-alive) : le même processus enfant
 
 ### Codes d'erreur produits par le serveur
 
-- 400 : requête mal formée, `%XX` invalide dans un chemin statique, ou valeur refusée par `check` ;
+- 400 : requête mal formée, `%XX` invalide dans le chemin, ou valeur refusée par `check` ;
 - 401, 403 : `req:require_user()`, protection CSRF, `http.fail` d'une route ;
 - 404 : fichier ou route inconnue, chemin avec `..` ;
 - 405 : méthode non prévue (POST sur un fichier statique, PUT sur une route sans PUT) ;
@@ -435,17 +446,22 @@ Le cookie de session est `HttpOnly` : le JavaScript de la page ne peut pas le li
 
 ### Pages réservées
 
-Une page de `public/` est servie à tout le monde. Une page réservée va dans `private/`, que le C ne sert jamais lui-même, et une route l'envoie après vérification :
+Une page de `public/` est servie par le C à tout le monde. Une page de `pages/` (`pages_dir`) n'est jamais servie par le C lui-même : une route l'envoie avec `http.page`, à l'adresse de son choix. Pour une page ordinaire, la route ne fait que ça :
+
+```lua
+["/livre"] = { GET = function() return http.page("livre.html") end },
+```
+
+Toutes les pages du site sont ainsi déclarées dans les routes, et une page réservée vérifie d'abord le visiteur (ici `/admin`) :
 
 ```lua
 function admin.page(req)
     roles.require(req, "admin")                        -- 401 ou 403, sinon continue
-    return http.file(config.private_dir .. "/admin.html", {
-        ["Content-Type"] = "text/html; charset=utf-8",
-        ["Cache-Control"] = "no-store",
-    })
+    return http.page("admin.html", { ["Cache-Control"] = "no-store" })
 end
 ```
+
+Toute adresse qui ne désigne pas un fichier arrive au routeur : une route n'a pas besoin de commencer par `/api/`. Ce préfixe reste une convention, pour distinguer les routes qui renvoient des données des pages.
 
 Le framework ne connaît pas les rôles : c'est une colonne ajoutée par l'application (`ALTER TABLE users ADD COLUMN role ...` dans une migration) et une fonction à elle, comme `app/util/roles.lua` :
 
@@ -476,7 +492,7 @@ Ce que le framework fait sans qu'on le demande. Utile à connaître avant de che
 - **Bug dans une route** (erreur Lua, erreur SQL) : le client reçoit une 500 sans détail, et la traceback est écrite dans le journal du serveur. C'est là qu'il faut regarder.
 - **Route sans `return`** : 500, « la route n'a rien renvoyé ».
 - **Route trop longue** : 500 au-delà de `lua_timeout` secondes.
-- **`app.lua` qui ne se charge pas** (faute de syntaxe, module introuvable, chemin déclaré deux fois dans `router.merge`) : toutes les routes `/api/` répondent 500, les fichiers statiques continuent d'être servis.
+- **`app.lua` qui ne se charge pas** (faute de syntaxe, module introuvable, chemin déclaré deux fois dans `router.merge`) : toutes les routes répondent 500 (et les adresses inconnues aussi), les fichiers statiques continuent d'être servis.
 - **Config invalide** (clé inconnue, mauvais type) **ou erreur dans `db.init`** (schéma, migration) : le serveur refuse de démarrer, avec un message qui dit pourquoi.
 - **Erreur voulue** : `http.fail(status, message)` envoie exactement ce status et ce message, en texte.
 
@@ -606,7 +622,7 @@ local routes = router.merge(
 
 ### router.handle
 
-Point d'entrée de chaque requête `/api/`, appelé depuis `handle(req)` dans `app.lua`. Dans l'ordre :
+Point d'entrée de chaque requête qui ne vise pas un fichier de `public/`, appelé depuis `handle(req)` dans `app.lua`. Dans l'ordre :
 
 1. cherche la route (`resolve`) : 404 si aucun chemin ne correspond, 405 si la méthode n'est pas prévue, 403 si une écriture vient d'un autre site (`cross_site`) ;
 2. complète `req` (`prepare`) : `req.query`, `req.cookies`, `req.params`...
@@ -742,7 +758,7 @@ Vrai si la valeur a été créée par `http.response` : c'est ainsi que le route
 Redirection vers `location`, avec le status 303 par défaut (« va voir là-bas, en GET ») : après un formulaire, le navigateur ne renverra pas le POST en rechargeant la page.
 
 ```lua
-return http.redirect("/compte.html")
+return http.redirect("/compte")
 ```
 
 ### http.text
@@ -760,7 +776,16 @@ Fait envoyer un fichier par le C : `return http.file(chemin, en_tetes)`. Le C le
 Le chemin est relatif au dossier de l'application. Ne jamais le construire avec une valeur du client non vérifiée : passer par `upload.path`, qui refuse `..` et `/`.
 
 ```lua
-return http.file(config.private_dir .. "/admin.html", { ["Cache-Control"] = "no-store" })
+local path = upload.path("photos", req.params.name) or http.fail(404, "introuvable")
+return http.file(path)
+```
+
+### http.page
+
+Envoie une page HTML de `pages_dir` : `http.file` avec `Content-Type: text/html; charset=utf-8`. Le nom est fixé dans le code, jamais venu du client. `en_tetes` complète ou remplace ceux par défaut.
+
+```lua
+return http.page("admin.html", { ["Cache-Control"] = "no-store" })
 ```
 
 ### http.fail
@@ -1106,7 +1131,7 @@ config.db_path        -- "db/data.db" : valeur par défaut, config.lua ne la don
 ### Fichiers
 
 - `webmedia` (`"public"`, lu par le C) : fichiers statiques, servis à tout le monde.
-- `private_dir` (`"private"`) : pages protégées, jamais servies par le C directement, seulement par une route après vérification (`http.file`).
+- `pages_dir` (`"pages"`) : pages HTML envoyées par une route (`http.page`), jamais servies par le C directement.
 - `upload_dir` (`"uploads"`, lu par le C et par `upload`) : fichiers envoyés par les visiteurs ; le C y reçoit les gros corps dans `.tmp/`.
 - `max_upload` (10 Mo, lu par le C ; 0 : aucun envoi au-delà de `max_request`) : taille maximale d'un corps reçu dans un fichier.
 - `upload_min_rate` (16 Ko/s, lu par le C) : un envoi a `timeout + taille / upload_min_rate` secondes pour arriver. Un client lent mais régulier passe ; un client qui bloque la connexion est coupé (408).
