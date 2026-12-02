@@ -20,38 +20,8 @@
 // framework/, puis l'application (dossier courant), puis les chemins par défaut de Lua
 static char lua_path[PATH_MAX * 2];
 
-// Lignes des .c et .h de framework/src (Lua ne sait pas lister un dossier)
-static long source_lines = 0;
-
-static long count_source_lines(const char *dir){
-	DIR *d = opendir(dir);
-	if (d == NULL) return 0;
-	long lines = 0;
-	struct dirent *entry;
-	while ((entry = readdir(d)) != NULL){
-		const char *dot = strrchr(entry->d_name, '.');
-		if (dot == NULL || (strcmp(dot, ".c") != 0 && strcmp(dot, ".h") != 0)) continue;
-
-		char file_path[PATH_MAX];
-		int n = snprintf(file_path, sizeof(file_path), "%s/%s", dir, entry->d_name);
-		if (n < 0 || (size_t)n >= sizeof(file_path)) continue;
-		FILE *f = fopen(file_path, "r");
-		if (f == NULL) continue;
-		int c;
-		while ((c = fgetc(f)) != EOF){
-			if (c == '\n') lines++;
-		}
-		fclose(f);
-	}
-	closedir(d);
-	return lines;
-}
-
 void lua_bridge_init(const char *framework_dir){
 	snprintf(lua_path, sizeof(lua_path), "%s/?.lua;./?.lua", framework_dir);
-	char src[PATH_MAX];
-	snprintf(src, sizeof(src), "%s/src", framework_dir);
-	source_lines = count_source_lines(src);
 }
 
 // cserver.mkdir(path) : crée le dossier s'il n'existe pas (Lua seul ne sait pas le faire).
@@ -67,6 +37,28 @@ static int lua_mkdir(lua_State *L){
 	return 2;
 }
 
+// cserver.list_dir(path) : noms des entrées du dossier (sans . et ..), dans l'ordre du système
+// (Lua seul ne sait pas lister un dossier). Table, ou nil et le message d'erreur.
+static int lua_list_dir(lua_State *L){
+	const char *path = luaL_checkstring(L, 1);
+	DIR *d = opendir(path);
+	if (d == NULL){
+		lua_pushnil(L);
+		lua_pushfstring(L, "%s : %s", path, strerror(errno));
+		return 2;
+	}
+	lua_newtable(L);
+	lua_Integer i = 0;
+	struct dirent *entry;
+	while ((entry = readdir(d)) != NULL){
+		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+		lua_pushstring(L, entry->d_name);
+		lua_rawseti(L, -2, ++i);
+	}
+	closedir(d);
+	return 1;
+}
+
 lua_State *new_lua_state(void){
 	lua_State *L = luaL_newstate();
 	luaL_openlibs(L);
@@ -77,8 +69,8 @@ lua_State *new_lua_state(void){
 	lua_pop(L, 2);
 
 	lua_newtable(L);
-	lua_pushinteger(L, source_lines);
-	lua_setfield(L, -2, "source_lines");
+	lua_pushcfunction(L, lua_list_dir);
+	lua_setfield(L, -2, "list_dir");
 	lua_pushcfunction(L, lua_mkdir);
 	lua_setfield(L, -2, "mkdir");
 	lua_setglobal(L, "cserver");

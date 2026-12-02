@@ -131,21 +131,17 @@ void serve_static(int client, const char *filename, const char *headers){
 
 	// 304 sans corps, et sans Content-Length (en keep-alive, celui du fichier ferait attendre
 	// un corps qui ne vient pas)
-	if (is_not_modified(headers, info.st_mtime)){
-		journal.status = 304;
-		char header[1536];
-		int n = snprintf(header, sizeof(header), "HTTP/1.1 304 Not Modified\r\nLast-Modified: %s\r\n%s%s\r\n",
-		                 modified, security_block, connection_block);
-		write_all(client, header, n);
-		return;
+	int not_modified = is_not_modified(headers, info.st_mtime);
+	char content[160] = "";
+	if (!not_modified){
+		snprintf(content, sizeof(content), "Content-Type: %s\r\nContent-Length: %ld\r\n",
+		         content_type(filename), (long)info.st_size);
 	}
-
+	journal.status = not_modified ? 304 : 200;
 	char header[1536];
-	int n = snprintf(header, sizeof(header),
-		"HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %ld\r\nLast-Modified: %s\r\n%s%s\r\n",
-		content_type(filename), (long)info.st_size, modified, security_block, connection_block);
-	journal.status = 200;
-	if (write_all(client, header, n) == 0 && !head_request){
+	int n = snprintf(header, sizeof(header), "HTTP/1.1 %d %s\r\n%sLast-Modified: %s\r\n%s%s\r\n",
+	                 journal.status, status_text(journal.status), content, modified, security_block, connection_block);
+	if (write_all(client, header, n) == 0 && !head_request && !not_modified){
 		send_file_content(client, filename);
 	}
 }

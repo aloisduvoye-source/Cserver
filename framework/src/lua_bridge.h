@@ -4,7 +4,7 @@
 #include<stddef.h>
 #include<lua.h>
 
-// Au démarrage : package.path et lignes des sources C (cserver.source_lines)
+// Au démarrage : package.path (framework/, puis l'application)
 void lua_bridge_init(const char *framework_dir);
 
 lua_State *new_lua_state(void);

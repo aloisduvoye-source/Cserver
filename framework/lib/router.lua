@@ -104,10 +104,6 @@ local function on_error(err)
     return debug.traceback(tostring(err), 2)
 end
 
-local function decode_path(s)
-    return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
-end
-
 -- "/api/messages/:id" -> motif "^/api/messages/([^/]+)$" et noms { "id" }
 local function compile(path)
     local names, parts = {}, {}
@@ -144,7 +140,7 @@ local function find(routes, path)
         local values = { path:match(c.pattern) }
         if #values > 0 then
             local params = {}
-            for i, name in ipairs(c.names) do params[name] = decode_path(values[i]) end
+            for i, name in ipairs(c.names) do params[name] = util.percent_decode(values[i]) end
             return c.methods, params
         end
     end

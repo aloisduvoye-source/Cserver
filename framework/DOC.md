@@ -705,10 +705,6 @@ Transforme tous les styles de retour d'une route (voir le haut de la section) en
 
 Gestionnaire d'erreur de `xpcall` : une erreur `http.fail` passe telle quelle (ce sera une réponse normale) ; un vrai bug reçoit sa traceback, affichée dans le journal par le C.
 
-### decode_path
-
-Décode les `%XX` d'un paramètre de chemin. Contrairement à `util.url_decode`, `+` reste `+` : dans un chemin, ce n'est pas un espace.
-
 ### compile
 
 Transforme un chemin déclaré en motif Lua : `"/api/messages/:id"` -> `"^/api/messages/([^/]+)$"` et la liste des noms `{ "id" }`. Les caractères spéciaux des segments fixes sont échappés.
@@ -903,11 +899,19 @@ Connexion de la requête en cours, ouverte au premier appel.
 
 ### prepare
 
-Prépare une requête et lie ses paramètres. En cas d'erreur, le message indique la ligne de la route qui a appelé `db.query` (niveau 3 de `error`), pas une ligne de `db.lua`.
+Prépare une requête et lie ses paramètres. En cas d'erreur, le message indique la ligne de la route qui a appelé `db.query` ou `db.exec` (niveau 4 de `error` : `prepare`, `fetch` ou `write`, la fonction publique, puis la route), pas une ligne de `db.lua`. C'est pourquoi les fonctions publiques ne font pas `return fetch(...)` : un appel terminal retirerait leur niveau de la pile.
 
-### run
+### fetch
 
-Exécute une requête préparée sans résultat à lire, et renvoie le code de SQLite (`DONE`, `CONSTRAINT`...). Partagée par `db.exec` et `db.try_exec`.
+Lignes du résultat d'une requête, `limit` au plus. Partagée par `db.query` (sans limite) et `db.query_one` (une ligne).
+
+### write
+
+Exécute une écriture et renvoie le nombre de lignes touchées et l'id inséré. Une contrainte violée renvoie `nil, message` si `tolerant` (`db.try_exec`), sinon c'est une erreur comme une autre (`db.exec`).
+
+### exec_script
+
+Exécute un fichier SQL entier (schéma ou migration). En cas d'erreur, annule la transaction en cours s'il y en a une, ferme la connexion et lève une erreur qui nomme le fichier : le serveur ne démarre pas.
 
 ### file_exists
 
@@ -1191,9 +1195,13 @@ Encode une valeur de n'importe quel type, appelée récursivement par `encode_ta
 
 Petits outils utilisés par le reste du framework et par les routes.
 
+### util.percent_decode
+
+Décode les `%XX` d'une chaîne. `+` reste `+` : dans un chemin, ce n'est pas un espace. Le routeur s'en sert pour les paramètres de chemin (`/api/messages/:id`).
+
 ### util.url_decode
 
-Décode une valeur de formulaire ou de query string : `+` devient un espace, `%XX` le caractère correspondant.
+Décode une valeur de formulaire ou de query string : `+` devient un espace, puis `%XX` le caractère correspondant (`util.percent_decode`).
 
 ### util.parse_form
 

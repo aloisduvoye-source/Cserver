@@ -1,10 +1,13 @@
 local util = {}
 
--- "+" -> espace, "%XX" -> caractère
+-- "%XX" -> caractère ; "+" reste "+" (dans un chemin, ce n'est pas un espace)
+function util.percent_decode(s)
+    return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+end
+
+-- Formulaires et query string : "+" -> espace, puis "%XX"
 function util.url_decode(s)
-    s = s:gsub("%+", " ")
-    s = s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
-    return s
+    return util.percent_decode((s:gsub("%+", " ")))
 end
 
 -- "nom=a&message=b" -> { nom = "a", message = "b" } (formulaires et query string)
