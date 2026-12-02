@@ -315,6 +315,20 @@ expect "image retirée plus servie"      404 "$URL$AVATAR2"
 [ -z "$(ls -A "$UP/avatars")" ] && ok "  fichier supprimé" || fail "fichier resté : $(ls "$UP/avatars")"
 [ -z "$(ls -A "$UP/.tmp" 2>/dev/null)" ] && ok "aucun corps temporaire laissé" || fail "corps temporaires restés : $(ls "$UP/.tmp")"
 
+echo "== documentation du framework"
+expect "GET /api/doc"                   200 "$URL/api/doc"
+contains "  fonction publique"          '"id":"router.handle"'
+contains "  méthode"                    '"id":"Request:user"'
+contains "  fonction interne"           '"id":"router/finish"'
+contains "  appel dans le code -> lien" 'href=\"#router/resolve\"'
+contains "  appel vers un autre module" 'href=\"#util.random_hex\"'
+contains "  code échappé"               '&lt;'
+contains "  toutes les fonctions décrites dans DOC.md" '"non_documentees":[]'
+for f in "$ROOT"/framework/lib/*.lua; do
+    m=$(basename "$f" .lua)
+    grep -qE "^## $m( \(.*\))?$" "$ROOT/framework/DOC.md" && ok "  DOC.md : section $m" || fail "DOC.md : section « ## $m » absente"
+done
+
 echo "== corrections de l'audit"
 # Requête brute (octets exacts) sur une connexion : affiche toute la réponse
 raw() { timeout 10 bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT; printf '%s' \"\$1\" >&3; cat <&3" _ "$1"; }

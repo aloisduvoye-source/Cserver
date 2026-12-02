@@ -8,7 +8,8 @@ local routes = router.merge(
     require("routes.auth").routes,
     require("routes.stats").routes,
     require("routes.admin").routes,
-    require("routes.avatars").routes
+    require("routes.avatars").routes,
+    require("routes.doc").routes
 )
 
 function init()
